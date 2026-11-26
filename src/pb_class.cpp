@@ -2567,7 +2567,7 @@ poisson_boltzmann::create_density_map (ray_cache_t & ray_cache)
           charge_atoms[it->first] * 4.0 * pi * weight /
           (*vol_patch)[it->second.gt (ii)];
       }
-      // Hanging node → distribute to parents
+      // Hanging node: distribute to the parents
       else {
         for (int jj = 0; jj < it->second.num_parents (ii); ++jj) {
           double denom =
@@ -5380,7 +5380,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
   MPI_Comm_size (mpicomm, &size);
 
   // Step 1: compute phi0 and the polarization charge q_pol at every border edge
-  // crossing (same logic as write_potential_on_surface) — each rank processes
+  // crossing (same logic as write_potential_on_surface); each rank processes
   // its local border_quad.
   // vidx = OFF vertex of this crossing, exported by NanoShaper in aligned mode
   // (PBEdgeCrossing::vertex_index); -1 if unavailable.
@@ -5683,7 +5683,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
 
     const std::string base = off_file.substr (0, off_file.rfind ('.'));
 
-    // VTK XML PolyData (.vtp) — ParaView, PyVista
+    // VTK XML PolyData (.vtp), for ParaView, PyVista
     if (surf_output_vtp) {
       const std::string out = base + "_phi.vtp";
       std::ofstream ofs (out);
@@ -5739,7 +5739,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
       std::cout << "Surface potential written to " << out << "\n";
     }
 
-    // PLY with "quality" property — MeshLab
+    // PLY with "quality" property, for MeshLab
     if (surf_output_ply_meshlab) {
       const std::string out = base + "_phi_meshlab.ply";
       std::ofstream ofs (out);
@@ -5762,7 +5762,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
       std::cout << "Surface potential written to " << out << "\n";
     }
 
-    // PLY with RGB vertex colors (blue-white-red centred at phi=0) — PyMOL, VMD, Jmol
+    // PLY with RGB vertex colors (blue-white-red centred at phi=0), for PyMOL, VMD, Jmol
     if (surf_output_ply_rgb) {
       double phi_abs_max = 0.0;
       for (int i = 0; i < nv; ++i)
@@ -5783,10 +5783,10 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
       for (int i = 0; i < nv; ++i) {
         const double t = std::clamp ((phi_vert[i] + r) / (2.0 * r), 0.0, 1.0);
         int R, G, B;
-        if (t <= 0.5) {                        // blue → white
+        if (t <= 0.5) {                        // blue to white
           const int v = (int)std::round (255.0 * 2.0 * t);
           R = v; G = v; B = 255;
-        } else {                               // white → red
+        } else {                               // white to red
           const int v = (int)std::round (255.0 * 2.0 * (1.0 - t));
           R = 255; G = v; B = v;
         }
