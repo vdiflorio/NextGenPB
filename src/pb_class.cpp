@@ -99,7 +99,7 @@ poisson_boltzmann::create_mesh ()
   if (rank == 0) {
     std::cout << "\n========== [ System Information ] ==========\n";
     std::cout << "  Number of atoms    : " << num_atoms << '\n';
-    std::cout << "  Size protein [Å]   : ";
+    std::cout << "  Size protein [AA]   : ";
     std::cout << "[" << (*minmax_x.second)[0] - (*minmax_x.first)[0] + 2*maxradius << ", "
               << (*minmax_y.second)[1] - (*minmax_y.first)[1] + 2*maxradius << ", "
               << (*minmax_z.second)[2] - (*minmax_z.first)[2] + 2*maxradius << "]\n";
@@ -141,9 +141,9 @@ poisson_boltzmann::create_mesh ()
         std::cout << "  Linear response    : kappa_eff^2/kappa^2 = " << dg0
                   << ", I_eq = " << ionic_strength * dg0 << " [mol/L] (diagnostic only)\n";
         std::cout << "  Debye length       : 1/kappa_eff = " << 1.0 / (k * std::sqrt (dg0))
-                  << " [Å], 1/kappa = " << 1.0 / k << " [Å]\n";
+                  << " [AA], 1/kappa = " << 1.0 / k << " [AA]\n";
       } else if (ion_model.nu > 0.0) {
-        std::cout << "  Ion size           : " << ion_size << " [Å] \n";
+        std::cout << "  Ion size           : " << ion_size << " [AA] \n";
         std::cout << "  Packing fraction   : " << ion_model.nu << " (nu = 2 a^3 n_b)\n";
       }
     }
@@ -185,7 +185,7 @@ poisson_boltzmann::create_mesh ()
         cc[n] += shift[n];
 
       if (rank == 0)
-        std::cout << "  Random centre shift [Å]: [" << shift[0] << ", " << shift[1]
+        std::cout << "  Random centre shift [AA]: [" << shift[0] << ", " << shift[1]
                   << ", " << shift[2] << "]"
                   << (rand_seed > 0 ? "  (seed " + std::to_string (rand_seed) + ")" : "")
                   << "\n";
@@ -261,17 +261,17 @@ poisson_boltzmann::create_mesh ()
       std::cout << "========== [ Domain Information ] ==========\n";
       std::cout << "  Scale:  " << scale << "\n";
 
-      std::cout << "  Center of the System [Å]:";
+      std::cout << "  Center of the System [AA]:";
       std::cout << "  [" << cc[0] << ", " << cc[1] << ", " << cc[2] << "]\n";
 
       std::cout << "  Perfil outer box:  " << perfil2 << "\n";
-      std::cout << "  Complete Domain Box Size [Å]:\n";
+      std::cout << "  Complete Domain Box Size [AA]:\n";
       std::cout << "      x = [" << ll[0] << ", " << rr[0] << "]\n";
       std::cout << "      y = [" << ll[1] << ", " << rr[1] << "]\n";
       std::cout << "      z = [" << ll[2] << ", " << rr[2] << "]\n";
 
       std::cout << "  Perfil uniform grid:  " << perfil1 << "\n";
-      std::cout << "  Uniform grid Size [Å]:\n";
+      std::cout << "  Uniform grid Size [AA]:\n";
       std::cout << "      x = [" << l_cr[0] << ", " << r_cr[0] << "]\n";
       std::cout << "      y = [" << l_cr[1] << ", " << r_cr[1] << "]\n";
       std::cout << "      z = [" << l_cr[2] << ", " << r_cr[2] << "]\n";
@@ -343,11 +343,11 @@ poisson_boltzmann::create_mesh ()
       std::cout << "========== [ Domain Information ] ==========\n";
       std::cout << "  Scale:  " << scale << "\n";
 
-      std::cout << "  Center of the System [Å]:";
+      std::cout << "  Center of the System [AA]:";
       std::cout << "  [" << cc[0] << ", " << cc[1] << ", " << cc[2] << "]\n";
 
       std::cout << "  Perfil box:  " << perfil1 << "\n";
-      std::cout << "  Complete Domain Box Size [Å]:\n";
+      std::cout << "  Complete Domain Box Size [AA]:\n";
       std::cout << "      x = [" << ll[0] << ", " << rr[0] << "]\n";
       std::cout << "      y = [" << ll[1] << ", " << rr[1] << "]\n";
       std::cout << "      z = [" << ll[2] << ", " << rr[2] << "]\n";
@@ -398,12 +398,12 @@ poisson_boltzmann::create_mesh ()
 
       std::cout << "  Scale:  " << scale << "\n";
 
-      std::cout << "  Center of the System [Å]:";
+      std::cout << "  Center of the System [AA]:";
       std::cout << "  [" << (r_c[0] + l_c[0])*0.5 << ", "
                 << (r_c[1] + l_c[1])*0.5 << ", "
                 << (r_c[2] + l_c[2])*0.5 << "]\n";
 
-      std::cout << "  Complete Domain Box Size [Å]:\n";
+      std::cout << "  Complete Domain Box Size [AA]:\n";
       std::cout << "      x = [" << l_cr[0] << ", " << r_cr[0] << "]\n";
       std::cout << "      y = [" << l_cr[1] << ", " << r_cr[1] << "]\n";
       std::cout << "      z = [" << l_cr[2] << ", " << r_cr[2] << "]\n";
@@ -601,20 +601,20 @@ poisson_boltzmann::create_mesh ()
       std::cout << "========== [ Domain Information ] ==========\n";
 
 
-      std::cout << "  Center of the System [Å]:";
+      std::cout << "  Center of the System [AA]:";
       std::cout << "  [" << cc[0] << ", " << cc[1] << ", " << cc[2] << "]\n";
 
-      std::cout << "  Center of the focusing [Å]:";
+      std::cout << "  Center of the focusing [AA]:";
       std::cout << "  [" << cc_focusing[0] << ", " << cc_focusing[1] << ", " << cc_focusing[2] << "]\n";
 
       std::cout << "  Scale in the box focusing:  " << scale << "\n";
 
-      std::cout << "  Complete Domain Box Size [Å]:\n";
+      std::cout << "  Complete Domain Box Size [AA]:\n";
       std::cout << "      x = [" << ll[0] << ", " << rr[0] << "]\n";
       std::cout << "      y = [" << ll[1] << ", " << rr[1] << "]\n";
       std::cout << "      z = [" << ll[2] << ", " << rr[2] << "]\n";
 
-      std::cout << "  Focusing Box Size [Å]:\n";
+      std::cout << "  Focusing Box Size [AA]:\n";
       std::cout << "      x = [" << l_box[0] << ", " << r_box[0] << "]\n";
       std::cout << "      y = [" << l_box[1] << ", " << r_box[1] << "]\n";
       std::cout << "      z = [" << l_box[2] << ", " << r_box[2] << "]\n";

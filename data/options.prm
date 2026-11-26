@@ -44,7 +44,7 @@ name_pqr = output.pqr
 # Grid generation mode:
 # 0 = derefined cubic mesh, uses perfil1 and perfil2 to control grid spacing, scaled by 'scale'
 # 1 = uniform cubic mesh defined by perfil1
-# 2 = manually defined bounding box (see x1–z2)
+# 2 = manually defined bounding box (see x1-z2)
 # 3 = focused mesh centered at (cx_foc, cy_foc, cz_foc) with local refinement
 mesh_shape = 0
 
@@ -98,7 +98,7 @@ refine_z2 =  4.0
 ######################################
 [model]
 
-linearized = 1          # 1 = use linearized Poisson–Boltzmann equation
+linearized = 1          # 1 = use linearized Poisson-Boltzmann equation
 bc_type = 1             # Boundary conditions:
                         # 0 = Neumann (zero normal derivative)
                         # 1 = Dirichlet (fixed potential)
@@ -201,7 +201,7 @@ coupling_mode = 0
 surface_type = 0
 
 # Surface shape parameter:
-# - For SES, this is the probe radius (default ~1.4 Å for water)
+# - For SES, this is the probe radius (default ~1.4 AA for water)
 # - For skin/blobby, this controls smoothness/blobbyness(-1.5)
 surface_parameter = 1.4
 
@@ -209,13 +209,13 @@ surface_parameter = 1.4
 # of radius R_i + stern_layer_thickness around every atom (APBS ion radius,
 # Amber pbsa iprob). Works with the linear and the nonlinear solvers.
 stern_layer_surf      = 0     # 1 = include Stern layer (ion-free shell), 0 = no Stern layer
-stern_layer_thickness = 2.0   # Added to every atomic radius (in Å)
+stern_layer_thickness = 2.0   # Added to every atomic radius (in AA)
 
 # Internal cavities (coupling_mode = 0 only, ignored by the legacy coupling):
 # enclosed voids with volume <= cavity_vol_thresh are treated as solute interior
 # (eps_in, no mobile ions).
 cavity_filling    = 0         # 1 = fill small internal cavities, 0 = keep them as solvent
-cavity_vol_thresh = 11.4      # Maximum volume of a filled cavity (in Å^3)
+cavity_vol_thresh = 11.4      # Maximum volume of a filled cavity (in AA^3)
 
 # Performance:
 number_of_threads = 1         # Number of CPU threads for NanoShaper
