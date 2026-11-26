@@ -27,10 +27,7 @@
 
 namespace serialize
 {
-//! Convert an std::vector<T>, where T is a trivial type,
-//!  to a vector of bytes that can be saved to a binary file
-//!  or transmitted through a channel such as a socket or
-//!  sent as an MPI message.
+//! Bytes of a vector of a trivial type T, e.g. for an MPI message.
 template <class T>
 std::vector<unsigned char>
 write (const std::vector<T>& container)
@@ -48,8 +45,7 @@ write (const std::vector<T>& container)
   return res;
 }
 
-//! Read in a std::vector<T>, where T is a trivial type,
-//!  from a vector of bytes.
+//! Inverse of write: container gets the elements stored in data.
 template <class T>
 void
 read (const std::vector<unsigned char>& data,
@@ -66,10 +62,7 @@ read (const std::vector<unsigned char>& data,
              reinterpret_cast<unsigned char*> (& (container[0])));
 }
 
-//! Convert an std::map<F,S>, where F, S are trivial types,
-//!  to a vector of bytes that can be saved to a binary file
-//!  or transmitted through a channel such as a socket or
-//!  sent as an MPI message.
+//! Bytes of a map of trivial types F, S: all the keys, then all the values.
 template <class F, class S>
 std::vector<unsigned char>
 write (const std::map<F,S>& container)
@@ -96,8 +89,8 @@ write (const std::map<F,S>& container)
   return res;
 }
 
-//! Read in an std::map<F,S>, where F, S are trivial types,
-//!  from a vector of bytes.
+//! Inverse of write for a map. container must be empty and C must order the
+//! keys as write stored them, since the values follow the order of the keys.
 template <class F, class S, class C>
 void
 read (const std::vector<unsigned char>& data,
@@ -122,36 +115,22 @@ read (const std::vector<unsigned char>& data,
     ii->second = *dests;
 }
 
-//! Convert an std::vector<std::map<F,S>>, where F, S
-//!  are trivial types, to a vector of bytes that can
-//!  be saved to a binary file or transmitted through
-//!  a channel such as a socket or sent as an MPI message.
+//! Bytes of a vector of N maps: N and the N map sizes as size_t, then each
+//! map as write stores it.
 template <class F, class S, class C>
 std::vector<unsigned char>
 write (const std::vector<std::map<F, S,C>>& container)
 {
-
-  // sizeof (F) = nF
-  // sizeof (S) = nS
-  // sizeof (size_t) = nst
-  // container.size () = N
-  // container[i].size () = Ni
-  //
-  // memory layout:
-  // nst        N x nst       sum (Ni * (nF + nS),   i=0..N)
-  // -------   ------------   ---------------------------------
-  // N       Ni, i=0..N          container[i],  i=0..N
-  //
   static_assert (std::is_trivial<F>::value
                  && std::is_trivial<S>::value,
                  "Cannot serialize map of this type");
 
   size_t N = container.size ();
   std::vector<size_t> tmp (N + 1);
-  tmp[0] = (N); // N
+  tmp[0] = (N);
 
   for (int ii = 1; ii < N + 1; ++ii)
-    tmp[ii]= container[ii-1].size (); // Ni
+    tmp[ii]= container[ii-1].size ();
 
   size_t ntotel = std::accumulate (tmp.begin () + 1,
                                    tmp.end (), 0);
@@ -167,8 +146,7 @@ write (const std::vector<std::map<F, S,C>>& container)
   return res;
 }
 
-//! Read in an std::vector<std::map<F,S>>, where F, S
-//!  are trivial types, from a vector of bytes.
+//! Inverse of write for a vector of maps.
 template <class F, class S>
 void
 read (const std::vector<unsigned char>& data,
