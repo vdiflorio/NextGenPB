@@ -1,78 +1,82 @@
-# ===================================
-# Poisson-Boltzmann Solver Configuration
-# ===================================
+# NextGenPB options. Lengths in AA. A key missing from the file takes its
+# default; the commented keys show options that are not set here.
 
-######################################
-# Input Settings
-######################################
 [input]
-
-
-# File type used for molecular input:
-#   - "pqr" (default): includes atomic positions, charges, and radii in one file
-#   - "pdb": standard PDB format; must be accompanied by separate radius and charge files
+# pqr: positions, charges and radii in one file.
+# pdb: positions only; radii and charges from radius_file and charge_file.
 filetype = pqr
-
-# Path to the main input structure file:
-#   - If filetype = pqr, this must be a .pqr file.
-#   - If filetype = pdb, this must be a .pdb file.
 filename = ../../data/1CCM.pqr
 
-# Path to atomic radii file:
-#   - Only used if filetype = pdb
-#   - Should contain radii for all atoms in the PDB file
+# filetype = pdb only. One rule per line, '!' starts a comment:
+#   atom_name value
+#   atom_name res_name value
+#   atom_name res_name chain_id value
+#   atom_name res_name res_num chain_id value
+# Atom names match on their first 4 characters, residue names on the first 3.
+# If several lines match an atom, the last one wins.
 radius_file = radius.siz
-
-# Path to atomic charges file:
-#   - Only used if filetype = pdb
-#   - Should contain charges for all atoms in the PDB file
 charge_file = charge.crg
-
-# Write the PQR file back to disk after processing:
-#   - 0: Do not write the file
-#   - 1: Write processed structure to disk
-write_pqr = 0
-
-# Output filename used if write_pqr = 1
-name_pqr = output.pqr
+write_pqr   = 0             # 1 = write the atoms with their radii and charges to name_pqr
+name_pqr    = output.pqr
 [../]
-######################################
-# Mesh Settings
-######################################
-[mesh]
 
-# Grid generation mode:
-# 0 = derefined cubic mesh, uses perfil1 and perfil2 to control grid spacing, scaled by 'scale'
-# 1 = uniform cubic mesh defined by perfil1
-# 2 = manually defined bounding box (see x1-z2)
-# 3 = focused mesh centered at (cx_foc, cy_foc, cz_foc) with local refinement
+[mesh]
+# The molecule box is the box of the atoms enlarged by the largest radius and
+# twice the probe radius.
+#   0 = cells of side 1/scale in the box where the molecule fills perfil1 of
+#       each side; outside, the cells double in size up to a cubic domain where
+#       the molecule fills less than perfil2 of the side
+#   1 = cubic domain where the molecule fills perfil1 of the side, 2^unilevel
+#       cells per side; with refine_box = 1 the domain is where the molecule
+#       fills perfil2, the perfil1 box has level unilevel and the rest outlevel
+#   2 = box x1..x2, y1..y2, z1..z2 with 2^unilevel cells per side
+#   3 = like 0, plus a focusing box of n_grid cells of side 1/scale around
+#       (cx_foc, cy_foc, cz_foc)
+#   4 = like 0, but the cells of side 1/scale_max are only at the molecular
+#       surface; away from it they grow up to 1/scale_min
+#   5 = cube of side lato centred on the molecule, made of num_trees_x^3 trees
+#       of 2^unilevel cells per side (num_trees_y and num_trees_z are not used)
 mesh_shape = 0
 
-# Grid spacing control:
-# perfil1 controls base resolution (smaller = finer grid)
-# perfil2 is used in derefined zones (used only if mesh_shape = 0 or mesh_shape = 1 && refine_box = 1)
-# scale = 1/(grid_size) (used only if mesh_shape = 0,3)
 perfil1 = 0.9
 perfil2 = 0.2
-scale   = 2.0
+scale   = 2.0               # mesh_shape 0 and 3: cells per AA in the uniform region
 
-# Used only if mesh_shape = 3 (focusing mesh):
-# These define the center and number of grid intervals in the focused region
-cx_foc  = 0       # X-center of focusing region
-cy_foc  = 0       # Y-center of focusing region
-cz_foc  = 0       # Z-center of focusing region
-n_grid  = 10      # Number of 1/scale-width intervals in focused zone
+# For mesh_shape 3:
+cx_foc  = 0
+cy_foc  = 0
+cz_foc  = 0
+n_grid  = 10                # cells of side 1/scale per side of the focusing box
 
-# Used for mesh_shape = 1 or 2
-unilevel  = 6     # Uniform refinement level across the mesh (2^unilevel elements per side)
-outlevel  = 1     # Minimum refinement level outside the refine box
+# For mesh_shape 4 (scale_max / scale_min a power of 2):
+# scale_min = 0.5
+# scale_max = 2.0
 
-# Optional: displace mesh center randomly within half grid size (used in stochastic sampling)
-rand_center = 0   # 1 = enable random center displacement, 0 = disable (only for mesh_shape=0,1)
-rand_seed   = 0   # seed of the displacement: 0 = random (default), n > 0 = fixed, reproducible
+# For mesh_shape 5:
+# num_trees_x = 10
+# lato        = 50.0
 
-# Only for mesh_shape = 2 (manual bounding box):
-# Define the physical domain directly
+# Octree levels: a cell of level L has side (domain side) / 2^L.
+unilevel  = 6               # mesh_shape 1, 2 and 5
+outlevel  = 1               # minimum level everywhere (mesh_shape 0, 1 and 2)
+
+# loc_refinement = 1: refine the cells crossed by the molecular surface up to
+# maxlevel and coarsen the others down to minlevel. With the aligned coupling
+# the cells of level maxlevel must have side 1/scale: finer cells are off the
+# NanoShaper grid and stop the run.
+# loc_refinement = 0
+# maxlevel = 9
+# minlevel = 3
+
+# Random shift of the mesh centre, up to half a cell per axis (mesh_shape != 2)
+rand_center = 0             # 1 = shift
+rand_seed   = 0             # 0 = random seed, n > 0 = fixed seed (reproducible)
+
+# aligned = 1: move the atoms so that their centre is at the origin and their
+# principal axis along z (filetype = pqr only).
+# aligned = 0
+
+# For mesh_shape 2:
 x1 = -16
 x2 =  16
 y1 = -16
@@ -80,200 +84,118 @@ y2 =  16
 z1 = -16
 z2 =  16
 
-# Refinement box (only active when mesh_shape = 1 or 2 and refine_box = 1)
-# Refines the mesh within a subregion
-refine_box = 0          # 1 = enable inner refinement box, 0 = disable
+# refine_box = 1: see mesh_shape 1. refine_x1..refine_z2 are read with
+# mesh_shape = 2 but have no effect at present: the whole box has level unilevel.
+refine_box = 0
 refine_x1 = -4.0
 refine_x2 =  4.0
 refine_y1 = -4.0
 refine_y2 =  4.0
 refine_z1 = -4.0
 refine_z2 =  4.0
-
 [../]
 
-
-######################################
-# Electrostatic Model Settings
-######################################
 [model]
+linearized = 1              # 1 = linearized PB, 0 = nonlinear (Newton)
+bc_type = 1                 # 0 = Neumann, 1 = phi = 0, 2 = Coulombic phi on the boundary
 
-linearized = 1          # 1 = use linearized Poisson-Boltzmann equation
-bc_type = 1             # Boundary conditions:
-                        # 0 = Neumann (zero normal derivative)
-                        # 1 = Dirichlet (fixed potential)
-                        # 2 = Coulombic (analytical behavior at boundary)
+molecular_dielectric_constant = 2
+solvent_dielectric_constant   = 80
+ionic_strength                = 0.145    # mol/L
+T                             = 298.15   # K
 
-molecular_dielectric_constant = 2      # Dielectric constant inside the molecule
-solvent_dielectric_constant   = 80     # Dielectric constant of the solvent (e.g., water)
-ionic_strength                = 0.145  # Ionic strength (mol/L)
-T                             = 298.15 # Temperature in Kelvin
-
-# Finite ion size (steric, size-modified lattice-gas model), nonlinear solver only (linearized = 0):
-#   0   = ideal point ions, rho_ion ~ sinh(phi)              (default)
-#   a>0 = ion size a in Angstrom; rho_ion ~ sinh(phi) / [1 + nu (cosh(phi) - 1)]
-#         with bulk packing fraction nu = 2 a^3 n_b (printed at startup; must be < 1).
-#         Counterions saturate at 1/a^3 instead of growing as exp(phi).
+# Ion size, linearized = 0 only (size-modified lattice gas):
+#   0   = point ions, rho_ion ~ sinh(phi)
+#   a>0 = ions and solvent of size a [AA], rho_ion ~ sinh(phi) / [1 + nu (cosh(phi) - 1)],
+#         bulk packing fraction nu = 2 a^3 n_b < 1 (printed at startup)
 ion_size = 0
+# Different sizes [AA] (cube sides), in place of ion_size: all three keys together.
+# ion_size_pos = 0 is a point-like cation; equal sizes give the ion_size model.
+# ion_size_pos = 3.0
+# ion_size_neg = 3.0
+# solvent_size = 3.1         # water
 
-# Energy calculation options:
-# 0 = no energy
-# 1 = polarization energy 
-# 2 = polarization + ionic solvation energy
-calc_energy = 2
-calc_coulombic = 1    # 0 = No calculation of Coulombic energy
-                      #     (computed anyway when pot_field.dat is written: phi_c needs it)
+calc_energy    = 2          # 0 = none, 1 = polarization, 2 = polarization + ionic
+calc_coulombic = 1          # 1 = also the Coulombic energy (always computed with pot_field.dat)
 
-# Per-atom potential and field decomposition (written to 'pot_field.dat').
-# The potential/field at each atom center is split into three independent,
-# summable contributions:
-#   phi_c = direct Coulombic term (atom-atom interaction in the solute dielectric)
-#   phi_p = polarization term (charge induced at the molecular/dielectric boundary)
-#   phi_i = ionic term (Debye screening of the ionic atmosphere)
-#
-# Levels: 1 = Coulombic + polarization, 2 = Coulombic + polarization + ionic.
-# The ionic term is the expensive one; without salt (ionic_strength ~ 0) it is
-# zero and level 2 falls back to 1.
-#
-# calc_potential_terms (P): level of the potential columns
-# calc_field_terms     (F): level of the field columns (Ex, Ey, Ez of each term)
-#
-# The field of a term gives its potential for free (not the other way round),
-# so potentials are written up to level max(P, F) and fields up to level F.
-# E_c is always written together with phi_c. Columns of pot_field.dat:
-#
-#   max(P,F)  F   columns
-#   1         0   phi_c phi_p          E_c
-#   1         1   phi_c phi_p          E_c E_p
-#   2         0   phi_c phi_p phi_i    E_c
-#   2         1   phi_c phi_p phi_i    E_c E_p
-#   2         2   phi_c phi_p phi_i    E_c E_p E_i
-#
-# P = F = 0: no pot_field.dat. The energies of calc_energy are computed in the
-# same pass over the surface.
-calc_potential_terms = 0
-calc_field_terms     = 0
+# pot_field.dat: potential and field at each atom centre, split into
+#   phi_c (direct Coulombic), phi_p (polarization), phi_i (ionic).
+# Level 1 = c + p, level 2 = c + p + i (without salt level 2 gives level 1).
+# Potentials are written up to level max(P, F), fields up to level F; E_c is
+# always written with phi_c. P = F = 0: no pot_field.dat.
+calc_potential_terms = 0    # P
+calc_field_terms     = 0    # F
 
-# Output options:
-atoms_write   = 0     # 1 = write potential at atom centers, 0 = don't
-map_type      = vtu   # Output format: 'vtu' (for ParaView, vtk binary), 'oct' (Octbin internal format)
-potential_map = 0     # 1 = write full potential map to file
-eps_map       = 0     # 1 = write dielectric (epsilon) map to file
-dataset_write = 0     # 1 = export vertex dataset for AI/ML training (CSV)
+atoms_write   = 0           # 1 = write the potential at the atom centres
+map_type      = vtu         # vtu (ParaView) or oct (Octbin)
+potential_map = 0           # 1 = write the potential map
+eps_map       = 0           # 1 = write the dielectric map
+dataset_write = 0           # 1 = phi and eps around the surface crossings, vertexdata_rank<n>.csv
 
 # Potential on the molecular surface:
-#   coupling_mode = 0: phi and the polarization charge q_pol on the vertices of the
-#                      NanoShaper triangulation (written to ns_surf_file), saved as
-#                      <ns_surf_file without extension>_phi.vtp / _phi_meshlab.ply / _phi_rgb.ply
-#   coupling_mode = 1: phi on the FEM-mesh surface (write_potential_on_surface)
-surf_potential          = 0                     # 1 = write potential on the molecular surface
-ns_surf_file            = triangulatedSurf.off  # NanoShaper OFF file (coupling_mode = 0 only)
-surf_output_vtp         = 1                     # 1 = write the .vtp file (ParaView, PyVista)
-surf_output_ply_meshlab = 0                     # 1 = write the MeshLab .ply file
-surf_output_ply_rgb     = 0                     # 1 = write the .ply file with RGB vertex colors
+#   coupling_mode = 0: phi and the polarization charge on the vertices of the
+#     NanoShaper triangulation, in <ns_surf_file without extension>_phi.vtp,
+#     _phi_meshlab.ply and _phi_rgb.ply
+#   coupling_mode = 1: phi at the surface crossings of the mesh edges
+surf_potential          = 0
+ns_surf_file            = triangulatedSurf.off   # coupling_mode = 0 only
+surf_output_vtp         = 1
+surf_output_ply_meshlab = 0
+surf_output_ply_rgb     = 0
 
-# Electrostatic forces by the stress tensor, on the surface R_i + d around each
-# body. A body is the set of atoms with the same chain in the input file (one
-# body if the file has no chains). Bodies in contact (no solvent with ions
-# between them) are merged into one body. d = force_offset; 0 =
-# stern_layer_thickness + sqrt(3) h (one cell diagonal outside the Stern
-# surface). The run stops if the surface is not in the solvent with ions.
-# Every ion model (linear, sinh, steric, NU) has its ionic pressure term.
-calc_forces  = 0      # 1 = compute the forces on the bodies
-force_offset = 0      # d [A], 0 = automatic
-
+# Forces by the stress tensor, on the surface R_i + d around each body. A body
+# is the set of atoms with the same chain (one body if there are no chains);
+# bodies in contact are merged. The run stops if the surface is not in the
+# solvent with ions.
+calc_forces  = 0            # 1 = compute the forces on the bodies
+force_offset = 0            # d [AA]; 0 = stern_layer_thickness + sqrt(3) h
 [../]
 
-
-######################################
-# Surface Definition (NanoShaper)
-######################################
 [surface]
-
-# NanoShaper coupling mode:
-# 0 = aligned (PBAlignedSurfaceData, default; supports cavity_filling + surf_potential PLY/VTP)
-# 1 = legacy (castAxisOrientedRay + raysArrayMap; surf_potential -> write_potential_on_surface)
+# 0 = aligned: the mesh nodes sit on the NanoShaper grid (default)
+# 1 = legacy: ray casting along the mesh edges
 coupling_mode = 0
 
-# Surface type used to define dielectric boundaries:
-# 0 = Solvent Excluded Surface (SES)
-# 1 = Skin surface
-surface_type = 0
+surface_type      = 0       # 0 = solvent excluded surface, 1 = skin surface
+surface_parameter = 1.4     # SES: probe radius [AA]; skin: shrink factor
 
-# Surface shape parameter:
-# - For SES, this is the probe radius (default ~1.4 AA for water)
-# - For skin/blobby, this controls smoothness/blobbyness(-1.5)
-surface_parameter = 1.4
+# Stern layer: no ions also in the spheres R_i + stern_layer_thickness.
+stern_layer_surf      = 0   # 1 = on
+stern_layer_thickness = 2.0 # AA
 
-# Stern layer options: ion-free region = molecule interior + union of the spheres
-# of radius R_i + stern_layer_thickness around every atom (APBS ion radius,
-# Amber pbsa iprob). Works with the linear and the nonlinear solvers.
-stern_layer_surf      = 0     # 1 = include Stern layer (ion-free shell), 0 = no Stern layer
-stern_layer_thickness = 2.0   # Added to every atomic radius (in AA)
+# coupling_mode = 0 only: internal cavities of volume <= cavity_vol_thresh
+# are filled (eps_in, no ions).
+cavity_filling    = 0       # 1 = on
+cavity_vol_thresh = 11.4    # AA^3
 
-# Internal cavities (coupling_mode = 0 only, ignored by the legacy coupling):
-# enclosed voids with volume <= cavity_vol_thresh are treated as solute interior
-# (eps_in, no mobile ions).
-cavity_filling    = 0         # 1 = fill small internal cavities, 0 = keep them as solvent
-cavity_vol_thresh = 11.4      # Maximum volume of a filled cavity (in AA^3)
-
-# Performance:
-number_of_threads = 1         # Number of CPU threads for NanoShaper
-
+number_of_threads = 1       # NanoShaper threads
 [../]
 
-
-######################################
-# Solver and Algorithm Settings
-######################################
 [algorithm]
-
-# Linear solver backend:
-# 'mumps' = direct solver (stable but memory intensive)
-# 'lis'   = iterative solver (recommended for large problems)
+# mumps = direct solver (more memory), lis = iterative solver
 linear_solver = lis
 
-# Solver options string (used by LIS library):
-# These control the solver type, preconditioner, tolerances, and print level
-#
-# -i           = solver type (cg, cgs, bicgstab, etc.)
-# -p           = preconditioner (ilu, ssor, jacobi, etc.)
-# -tol         = solver convergence tolerance
-# -print       = output verbosity (0 = silent, 1 = final, 2 = each iteration)
-# -conv_cond   = convergence condition type (default 2 = residual norm)
-# -tol_w       = warning tolerance
-#
-# This example uses SSOR preconditioning with CGS solver and strict tolerance
+# LIS options:
+#   -i solver, -p preconditioner, -ssor_omega SSOR relaxation, -tol tolerance
+#   -conv_cond 0 (LIS default): ||r||_2 <= tol ||r_0||_2
+#              1: ||r||_2 <= tol ||b||_2
+#              2: ||r||_1 <= tol_w ||b||_1 + tol (with -tol_w 0: ||r||_1 <= tol)
+#   -print 0 = nothing, 1 = residual history in memory, 2 = on stdout, 3 = both
 solver_options = -p\ ssor\ -ssor_omega\ 0.51\ -i\ cgs\ -tol\ 1.e-6\ -print\ 2\ -conv_cond\ 2\ -tol_w\ 0
 
-# Alternative solver setup (commented out):
-# solver_options = -i\ cg\ -p\ ilu\ -ilu_fill\ [0]\ -tol\ 1.e-6\ -print\ 2\ -conv_cond\ 2\ -tol_w\ 0
-
-# Nonlinear (Newton) solver only, linearized = 0:
-# 0 = off
-# 1 = after Newton iteration 0 (which equals the linear PB solution), map the
-#     potential at solvent nodes as phi -> 2 asinh(phi/2) (Grahame relation)
-#     before iteration 1. Applied once; better initial guess, same converged
-#     solution, fewer Newton iterations when |phi| at the surface is large.
-#     Default when the option is not given.
+# Newton solver (linearized = 0):
+# newton_compress = 1: after iteration 0 (the linear solution) the potential in
+#   the solvent goes through the planar Grahame map of the ion model
+#   (2 asinh(phi/2) for point ions): fewer iterations when |phi| is large.
 newton_compress = 1
-
-# Nonlinear (Newton) solver with LIS only:
-# 1 = each LIS solve starts from the current Newton iterate phi_k (it solves
-#     for the correction), so it only reduces the residual of phi_k. Default.
-# 0 = each LIS solve starts from 0.
+# newton_warm_start = 1 (LIS only): each LIS solve starts from the current
+#   iterate; 0 = from 0.
 newton_warm_start = 1
-
-# Nonlinear (Newton) solver with LIS only, bc_type <= 1 (ignored otherwise):
-# 1 = inexact Newton: each LIS solve stops at max(-tol, eta ||F(phi_k)||_1),
-#     eta from Eisenstat-Walker (choice 2), loose far from the solution and
-#     tight near it; convergence is accepted only after a full -tol solve.
-#     Needs -conv_cond 2 -tol_w 0 in solver_options. Default.
-# 0 = every LIS solve stops at -tol.
+# newton_inexact = 1 (LIS only, bc_type <= 1, needs -conv_cond 2 -tol_w 0):
+#   each LIS solve stops at max(tol, eta ||F||_1) with eta from Eisenstat and
+#   Walker 1996; convergence is accepted only after a solve at tol.
 newton_inexact = 1
-
-# Newton log: 0 = one line per iteration (default); 1 = also per-iteration
-# maxima of phi and du (solvent/molecule) and the LIS residuals.
+# newton_verbose = 1: also the maxima of phi and du and the LIS residuals at
+#   each iteration.
 newton_verbose = 0
-
 [../]
