@@ -20,9 +20,9 @@
 
 #include "p8est.h"
 
-struct poisson_boltzmann;  // forward declaration
+struct poisson_boltzmann;
 
-// pb object used by cerca_atomo_wrapper, the p4est search callback
+// The p4est search callback is a plain function: the object it calls
 extern poisson_boltzmann* pb_global_wrapper;
 
 int cerca_atomo_wrapper(
@@ -30,7 +30,7 @@ int cerca_atomo_wrapper(
     p4est_topidx_t which_tree,
     p8est_quadrant_t* quadrant,
     p4est_locidx_t local_num,
-    void* point   // index of the atom being searched
+    void* point   // int *: index of the atom in pos_atoms
 );
 
 #endif
