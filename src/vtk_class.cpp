@@ -155,7 +155,7 @@ void VTKWriter::preparingData_local (const distributed_vector& field,
   nelems = 0;
   nnodes = 0;
 
-  // Array di indici per i nodi univoci, inizializzati a -1
+  // local index of each owned node, -1 = not added yet
   std::vector<int> global_to_local (tmsh.num_owned_nodes(), -1);
 
   for (auto quadrant = tmsh.begin_quadrant_sweep();
@@ -185,7 +185,7 @@ void VTKWriter::preparingData_local (const distributed_vector& field,
           if (!quadrant->is_hanging (ii)) {
             field_value = field[global_index];
           } else {
-            // Media dei valori dei nodi parent
+            // hanging node: mean of the parent values
             int num_parents = quadrant->num_parents (ii);
 
             for (int pp = 0; pp < num_parents; ++pp) {
@@ -218,7 +218,7 @@ VTKWriter::setBaseName (std::string basename_, int rank_)
 
   snprintf (filename, sizeof (filename), "%s_%4.4d.vtu", basename.c_str(), rank);
 
-  // Azzerare l'offset quando viene cambiato il nome del file
+  // new file: offset and buffers restart from zero
   offsetCounter = 0;
   ByteArray().swap (dataContainer);
   int nnodes;
@@ -347,7 +347,7 @@ void VTKWriter::writeOffsets()
 
 void VTKWriter::writeCellTypes()
 {
-  int cellType = 11; // Per celle cubiche 3D
+  int cellType = 11; // VTK_VOXEL
   std::vector<int> types (nelems, cellType);
 
   file << "<DataArray type=\"Int32\" Name=\"types\" format=\"appended\" offset=\"" << offsetCounter << "\">\n";

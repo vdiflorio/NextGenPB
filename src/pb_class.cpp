@@ -580,7 +580,7 @@ poisson_boltzmann::create_mesh ()
       }
     }
 
-    //calcolo outlevel
+    // outlevel from the ratio between the box and the focusing box
     unsigned int ratio_l_b;
     double len_box_foc = n_grid/scale;
     double len_box = rr[0]-ll[0];
@@ -883,9 +883,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
 
   GetPot g (argc, argv);
 
-  // =============================
-  // 1. Leggi file dei parametri
-  // =============================
+  // Parameter file
   if (!g.search ("--prmfile") && !g.search ("--potfile")) {
     if (rank == 0)
       std::cout << "Warning: No parameters file selected, using the default one."
@@ -912,9 +910,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
 
   GetPot g2 (optionsfilename.c_str());
 
-  // =============================
-  // 2. Leggi parametri input/
-  // =============================
+  // [input] section
   const std::string input_section = "input/";
   std::string filename_from_file;
 
@@ -927,9 +923,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
 
 
 
-  // =============================
-  // 3. Override da riga di comando: --pqrfile
-  // =============================
+  // --pqrfile overrides the [input] filename
   if (g.search ("--pqrfile")) {
     pqrfilename = g.next ("");
     filetype = "pqr";
@@ -1219,10 +1213,9 @@ poisson_boltzmann::parse_options (int argc, char **argv)
   return 0;
 }
 
-// ====================================
-// Autovettore dominante per matrice 3x3 simmetrica
-// Usa il metodo di Jacobi (iterativo, robusto)
-// ====================================
+// ------------------------------------------------------------
+// Dominant eigenvector of a symmetric 3x3 matrix (20 power iterations)
+// ------------------------------------------------------------
 void compute_dominant_eigenvector (double cov[3][3], double axis[3])
 {
   axis[0] = 1.0;
@@ -1248,7 +1241,7 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
 {
   if (atoms.empty()) return;
 
-  // 1. Centro geometrico (NON pesato)
+  // Geometric centre (unweighted) moved to the origin
   double center[3] = {0.0, 0.0, 0.0};
 
   for (const auto &a : atoms) {
@@ -1267,7 +1260,7 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
     a.pos[2] -= center[2];
   }
 
-  // 2. Matrice di covarianza simmetrica
+  // Covariance matrix
   double cov[3][3] = {{0.0}};
 
   for (const auto &a : atoms) {
@@ -1283,7 +1276,7 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
   cov[2][0] = cov[0][2];
   cov[2][1] = cov[1][2];
 
-  // 3. Autovettore principale (metodo potenza)
+  // Principal axis
   double axis[3];
   compute_dominant_eigenvector (cov, axis);
 
@@ -1295,7 +1288,7 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
     axis[2] /= norm;
   }
 
-  // 4. Rotazione: porta axis su (0,0,1) usando rotazione di Rodrigues
+  // Rodrigues rotation taking the principal axis to z
   double z_axis[3] = {0.0, 0.0, 1.0};
   double v[3] = {
     axis[1]*z_axis[2] - axis[2]*z_axis[1],

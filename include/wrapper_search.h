@@ -22,7 +22,7 @@
 
 struct poisson_boltzmann;  // forward declaration
 
-// l’unico modo: una variabile globale
+// pb object used by cerca_atomo_wrapper, the p4est search callback
 extern poisson_boltzmann* pb_global_wrapper;
 
 int cerca_atomo_wrapper(
@@ -30,7 +30,7 @@ int cerca_atomo_wrapper(
     p4est_topidx_t which_tree,
     p8est_quadrant_t* quadrant,
     p4est_locidx_t local_num,
-    void* point   // p4est gestisce sc_array_t
+    void* point   // index of the atom being searched
 );
 
 #endif

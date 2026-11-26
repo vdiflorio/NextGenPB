@@ -133,7 +133,7 @@ void load_radii (const std::string& filename, std::vector<NS::Atom>& atoms)
   std::string line;
 
   while (std::getline (infile, line)) {
-    // Rimuovi commenti
+    // '!' starts a comment
     size_t excl = line.find ('!');
 
     if (excl != std::string::npos)
@@ -173,7 +173,7 @@ void load_charges (const std::string& filename, std::vector<NS::Atom>& atoms)
   std::string line;
 
   while (std::getline (infile, line)) {
-    // Rimuovi commenti
+    // '!' starts a comment
     size_t excl = line.find ('!');
 
     if (excl != std::string::npos)
