@@ -326,9 +326,9 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
 void
 ray_cache_t::broadcast_aligned_surface ()
 {
-  // Called before refine_surface: sends aligned_mode and vertex_colors to all
-  // ranks. The grid descriptor and the edge crossings are sent by
-  // scatter_aligned_surface.
+  // Called before refine_surface: sends aligned_mode, the grid descriptor and
+  // vertex_colors to all ranks, as vertex_color () needs them during the
+  // refinement. The edge crossings are sent by scatter_aligned_surface.
   int enabled = aligned_mode ? 1 : 0;
   MPI_Bcast (&enabled, 1, MPI_INT, 0, MPI_COMM_WORLD);
   aligned_mode = enabled != 0;
@@ -336,6 +336,8 @@ ray_cache_t::broadcast_aligned_surface ()
   if (!aligned_mode)
     return;
 
+  MPI_Bcast (&aligned_surface.grid, static_cast<int> (sizeof (NS::PBAlignedGridDescriptor)),
+             MPI_BYTE, 0, MPI_COMM_WORLD);
   broadcast_vector (aligned_surface.vertex_colors);
   aligned_surface.valid = true;
 }
@@ -351,8 +353,8 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
   if (size == 1)
     return;
 
-  // aligned_mode was already sent if refine_surface ran; the grid descriptor
-  // is sent only here.
+  // aligned_mode and the grid descriptor again: without refine_surface they
+  // reach the other ranks only here.
   {
     int enabled = aligned_mode ? 1 : 0;
     MPI_Bcast (&enabled, 1, MPI_INT, 0, MPI_COMM_WORLD);
