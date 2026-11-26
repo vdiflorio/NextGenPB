@@ -231,7 +231,7 @@ main (int argc, char **argv)
       std::cout << "Neumann\n";
   }
 
-  // NOTE: the nonlinear path deliberately SKIPS this. assemple_system_matrix
+  // The nonlinear path skips this: assemple_system_matrix
   // frees reaction_nodes / ones / rho_fixed, which the Newton loop reuses
   // every iteration. A ~0ms timing here is expected when linearized = 0.
   if (pb.linearized == 1)

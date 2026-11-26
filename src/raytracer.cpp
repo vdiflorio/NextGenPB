@@ -654,7 +654,7 @@ ray_cache_t::vertex_color (double x, double y, double z) const
   int idx[3] = {0, 0, 0};
 
   // Pass 1: locate the nearest NS node on every axis. A node outside the NS
-  // lattice in ANY axis is definitely outside the molecule (return 0) and must
+  // lattice in any axis is definitely outside the molecule (return 0) and must
   // never reach the alignment check below: far-field octree nodes routinely
   // have one in-range coordinate while the others are far out of range, and the
   // alignment abort must not fire on those.

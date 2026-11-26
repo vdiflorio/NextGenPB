@@ -519,7 +519,7 @@ poisson_boltzmann::create_mesh ()
     r_cr[1] = cc[1] + ny*1.0/scale;
     r_cr[2] = cc[2] + nz*1.0/scale;
 
-    //refined box FOCUS
+    // refined (focusing) box
 
     double err_l;
     l_box[0] = cc_focusing[0] - std::round (n_grid/2.)/scale;
@@ -1829,7 +1829,7 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
   int coars_ref_cycles = (maxlevel - unilevel) > (unilevel - minlevel) ? (maxlevel - unilevel) : (unilevel - minlevel);
 
   for (int kk = 0; kk < coars_ref_cycles; ++kk) {
-    // REFINEMENT
+    // Refinement
     {
       distributed_vector rcoeff (tmsh.num_owned_nodes ());
 
@@ -1963,7 +1963,7 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
       tmsh.refine (0, 1);
     }
 
-    // COARSENING
+    // Coarsening
     {
       distributed_vector rcoeff (tmsh.num_owned_nodes ());
 
@@ -2602,7 +2602,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
   MPI_Comm_size (mpicomm, &size);
   MPI_Comm_rank (mpicomm, &rank);
 
-  // 1) CHECK / BUILD REQUIRED DATA STRUCTURES
+  // 1) Required data
 
   // If the density map has not been created yet,
   // the system matrix cannot be assembled. Build it first.
@@ -2621,7 +2621,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 
   rhs = std::make_unique<distributed_vector> (tmsh.num_owned_nodes(), mpicomm);
 
-  // 2) ASSEMBLE THE LINEAR SYSTEM (RHS + STIFFNESS MATRIX)
+  // 2) Linear system: RHS and stiffness matrix
 
   // Assemble RHS using previously computed fixed charge density
   bim3a_rhs (tmsh, const_ones, *rho_fixed, *rhs);
@@ -2644,7 +2644,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
   ones.reset();
   std::vector<double>().swap (marker);
 
-  // 3) APPLY BOUNDARY CONDITIONS
+  // 3) Boundary conditions
   // Build Dirichlet boundary list
   dirichlet_bcs3 bcs;
 
@@ -2684,7 +2684,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
     bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
   }
 
-  // 4) PARALLEL ASSEMBLY (MPI)
+  // 4) Parallel assembly
 
   if (size > 1) {
     A->assemble();
@@ -2693,7 +2693,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 }
 
 // ------------------------------------------------------------
-//  Newton assembly: build J(phi) and RHS for ONE Newton step
+//  Newton assembly: build J(phi) and RHS for one Newton step
 //  Nonlinear PBE:  -div(eps grad phi) + C * g(phi) = rho_fixed
 //    where C = reaction_nodes (== 0 inside the molecule) and g is the
 //    ion model (ion_model_t): g = sinh for ideal ions, g = sinh/D for the
@@ -2702,7 +2702,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 //  "Full" Newton form (BCs identical to the linear case):
 //    [ A_stiff + M[C*g'(phi)] ] phi_new
 //        = rho_load + M[ C*(phi*g'(phi) - g(phi)) ]
-//  NOTE: does NOT free rho_fixed / reaction_nodes / ones / const_ones,
+//  Does not free rho_fixed / reaction_nodes / ones / const_ones,
 //        because the Newton loop reuses them every iteration.
 // ------------------------------------------------------------
 void
@@ -2800,7 +2800,7 @@ poisson_boltzmann::assemble_newton_system (ray_cache_t & ray_cache,
   }
 
    // Add extra RHS term  M_frac * [ C (phi g'(phi) - g(phi)) ].
-  // Must use the SAME fractional cut-cell quadrature as the LHS reaction
+  // Must use the same fractional cut-cell quadrature as the LHS reaction
   // term (bim3a_reaction_frac); the full-cell bim3a_rhs makes the two
   // disagree at cut cells and scales the Newton step by m_full/m_frac.
   bim3a_rhs_frac (tmsh, *ones, *rhs_extra, *rhs, func_frac);
@@ -2851,7 +2851,7 @@ poisson_boltzmann::assemble_newton_system (ray_cache_t & ray_cache,
 //  g is the ion model (ion_model_t): sinh for ideal ions, sinh/D for the
 //  steric model (ion_size > 0); ion_model_nonuniform_t for different ion
 //  and solvent sizes (nonuniform). C == 0 inside the molecule, so the
-//  equation is LINEAR there: the entire nonlinearity lives in the solvent
+//  equation is linear there: the entire nonlinearity lives in the solvent
 //  (C != 0). Convergence of this iteration is therefore governed by the
 //  solvent nodes alone.
 //
@@ -2885,7 +2885,7 @@ poisson_boltzmann::assemble_newton_system (ray_cache_t & ray_cache,
 //  with the largest ion for different sizes (see the block below). It is
 //  ~identity where |phi| << 1 and only tames the layer |phi| >~ 1 at the
 //  surface, which otherwise costs one Newton iteration per unit of |phi|
-//  (the step on sinh is -+1 for large |phi|). Applied ONCE, at iteration 0
+//  (the step on sinh is -+1 for large |phi|). Applied once, at iteration 0
 //  only; it is just a better initial guess for iteration 1.
 // ------------------------------------------------------------
 void
@@ -2934,7 +2934,7 @@ poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
   //     Eisenstat-Walker choice 2 ---
   //   tol_k = max(tol_in, eta_k ||F(phi_k)||_1),  tol_in = the LIS -tol,
   //   eta_k = min(eta_max, gamma (||F_k|| / ||F_k-1||)^alpha),
-  //   eta = eta_0 on the first step and on the first step after COMPRESS
+  //   eta = eta_0 on the first step and on the first step after the compression
   //   (the map changes phi: the ratio would not measure the Newton step);
   //   full solve (tol_in) if ||F|| increased, or if the previous step already
   //   had du_s <= tol_s from a loose solve. Convergence and stagnation are
@@ -2942,7 +2942,7 @@ poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
   //   the fixed tolerance; the last rule bounds the extra cost to one step.
   // Needs the LIS absolute test (-conv_cond 2 -tol_w 0).
   // Only with bc_type <= 1 (phi_bc = 0): with phi_bc != 0 the Dirichlet
-  // penalty rows (~1e16 K_ii) dominate ||F||_1 (phi^0 = 0 and COMPRESS move
+  // penalty rows (~1e16 K_ii) dominate ||F||_1 (phi^0 = 0 and the compression move
   // the boundary, and P ulp(phi_bc) leaves a floor), so a loose solve only
   // fixes the boundary; bc_type > 1 keeps the fixed tolerance.
   const double ew_eta0 = 0.1, ew_eta_max = 0.1, ew_gamma = 0.9, ew_alpha = 2.0;
@@ -3065,8 +3065,8 @@ poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
     t_asm_tot  += t_asm;
     t_lis_tot  += t_sol;
 
-    // IMPORTANT: both solvers REPLACE the phi object (make_unique), so this
-    // reference must be taken AFTER the solve, never before.
+    // Both solvers replace the phi object (make_unique), so this
+    // reference must be taken after the solve, never before.
     auto & phi_new = phi->get_owned_data ();
     auto & Cd      = reaction_nodes->get_owned_data ();
 
@@ -3219,7 +3219,7 @@ poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
     for (std::size_t i = 0; i < n; ++i)
       phi_new[i] = phi_old[i] + scale * du[i];
 
-    // --- compression of the linear solution (iteration 0 ONLY) ---
+    // --- compression of the linear solution (iteration 0 only) ---
     // phi_new here is exactly the linear PB solution (scale == 1 at it 0).
     // Solvent nodes only (C != 0); the molecule is linear and re-adjusts
     // exactly at iteration 1.
@@ -3389,7 +3389,7 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
 
   (*A).csr (vals, jcol, irow);
 
-  // lis RHS
+  // LIS right-hand side
   LIS_INT i, is, ie, n_rhs, ln;
   LIS_VECTOR rhs_lis;
   ln = rhs->get_owned_data ().size ();
@@ -3409,14 +3409,14 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
   //cleaning of rhs
   rhs.reset ();
 
-  // lis PHI
+  // LIS solution vector
   LIS_VECTOR phi_lis;
 
   lis_vector_create (mpicomm, &phi_lis);
   lis_vector_set_size (phi_lis, ln, 0);
   lis_vector_get_range (phi_lis, &is, &ie);
 
-  // lis MATRIX
+  // LIS matrix
   LIS_INT n, nnz; //n: matrix dim ; nnz: numb of non zero elems
   LIS_INT *index; //array of integer containing the col index of non zero elems
   LIS_INT *ptr; //array of integer with starting points of rows
@@ -3447,7 +3447,7 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
   // phi_new = phi_k + du. Same test as starting A phi = b from phi_k
   // (||r_k - A du||_1 = ||b - A phi_new||_1 <= tol), so LIS only reduces
   // ||F(phi_k)||_1, not ||b||_1. Not with -initx_zeros 0: LIS checks the
-  // INITIAL residual against tol divided by ||b||_1 (later iterations use
+  // initial residual against tol divided by ||b||_1 (later iterations use
   // the absolute value), so once ||F(phi_k)||_1 < tol ||b||_1 it returned
   // phi_k untouched after 1 iteration (false Newton convergence).
   LIS_VECTOR xk = nullptr, rk = nullptr;
@@ -4532,7 +4532,7 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
 //  In code units (psi dimensionless, lengths in Angstrom, charges in e) the
 //  nodal reaction coefficient is C = reaction_nodes = 8 pi n_b A^3 (0 inside
 //  the molecule), hence  G_exc/kT = (1/4pi) int C(r) f_exc(psi) dV.
-//  The volume integral uses bim3a_rhs_frac with the SAME cut-cell quadrature
+//  The volume integral uses bim3a_rhs_frac with the same cut-cell quadrature
 //  as the Newton reaction term, so energy and residual are consistent.
 //  Requires reaction_nodes / ones / phi still allocated (true after
 //  newton_solve; assemple_system_matrix would free them).
@@ -4578,7 +4578,7 @@ poisson_boltzmann::energy_excess_nonlinear (ray_cache_t & ray_cache)
   //   C (n_+/n_b - 1)   -> 8pi * cation excess in the solvent (n_+ = n_b e^{-psi}/D)
   //   C (n_-/n_b - 1)   -> 8pi * anion excess in the solvent  (n_- = n_b e^{+psi}/D)
   //   w [C != 0]        -> ion-accessible volume
-  // G_exc is NOT recomputed as the difference of the two addends: for the
+  // G_exc is not recomputed as the difference of the two addends: for the
   // steric model they are both O(psi/nu) at large psi and would cancel.
   // n_pm/n_b - 1 = (expm1(-+psi) - nu coshm1(psi)) / D, without cancellation.
   //
@@ -5612,11 +5612,11 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
 
     // Fallback: nearest distinct crossing (legacy; not one-to-one near grid nodes).
     if (!by_index) {
-      // De-duplicate the per-cube crossings into DISTINCT surface crossings, keyed
-      // by the p4est global edge (gt(i1),gt(i2)) -- NOT by spatial position. The
-      // same border edge is visited from up to 4 cubes: q_pol must be SUMMED over
+      // De-duplicate the per-cube crossings into distinct surface crossings, keyed
+      // by the p4est global edge (gt(i1),gt(i2)) -- not by spatial position. The
+      // same border edge is visited from up to 4 cubes: q_pol must be summed over
       // them (multiplicity), while phi0/position are identical. Keying on position
-      // with a coarse snap would merge near-degenerate but DISTINCT crossings
+      // with a coarse snap would merge near-degenerate but distinct crossings
       // (which can be ~1e-5 A apart on a folded surface) and double-count q_pol.
       struct EKey { long long a, b;
         bool operator== (const EKey& o) const { return a == o.a && b == o.b; } };
