@@ -83,7 +83,7 @@ grid points at `centre + i / scale_grid`. The grid points are mesh nodes when:
 Otherwise the script stops:
 
 ```
-ERROR: N points of the uniform region (cells of 0.5 A) are not mesh nodes: the grid is not aligned with the mesh.
+ERROR: N points of the uniform region (cells of 0.5 AA) are not mesh nodes: the grid is not aligned with the mesh.
 ```
 
 and `--allow-interp` writes the grid anyway, with Q1 values at those points.
@@ -95,11 +95,11 @@ points at 1 AA:
 
 ```
 mesh nodes : 233709 / 2146689 points (10.9 %), nodal value, no interpolation
-  in cells of  2.000 A : 86812 points (Q1 value of the cell)
-  in cells of  4.000 A : 173436 points (Q1 value of the cell)
-  in cells of  8.000 A : 363734 points (Q1 value of the cell)
-  in cells of 16.000 A : 1190790 points (Q1 value of the cell)
-  in cells of 32.000 A : 98208 points (Q1 value of the cell)
+  in cells of  2.000 AA : 86812 points (Q1 value of the cell)
+  in cells of  4.000 AA : 173436 points (Q1 value of the cell)
+  in cells of  8.000 AA : 363734 points (Q1 value of the cell)
+  in cells of 16.000 AA : 1190790 points (Q1 value of the cell)
+  in cells of 32.000 AA : 98208 points (Q1 value of the cell)
 max |diff| between cells sharing a point: 5.866e-11 (Q1 continuity)
 ```
 

@@ -1,37 +1,26 @@
 #!/usr/bin/env python3
 """NextGenPB potential map (VTU) -> uniform grid, OpenDX (.dx) or Gaussian cube (.cube).
 
-NextGenPB solves on an adaptive octree and writes phi on the mesh nodes
-(model/potential_map = 1, model/map_type = vtu). Programs that read APBS or
-DelPhi maps (SDA, Brownian dynamics, docking, VMD, PyMOL) need a uniform grid.
+NextGenPB writes phi on the nodes of its adaptive octree (model/potential_map = 1,
+model/map_type = vtu). This script writes it on a uniform grid without
+resampling: a grid point that is a mesh node gets the nodal value, any other
+point the piecewise-trilinear (Q1) FEM value of the cell that holds it.
 
-The value written at each grid point is the NextGenPB solution itself, the
-piecewise-trilinear (Q1) FEM function on the octree:
-  - a grid point that is a mesh node gets the nodal value, with no interpolation.
-    This holds in the whole uniform region of the mesh when the grid is centred
-    on the mesh centre (default: midpoint of the bounding box of the atom
-    centres, as NextGenPB with mesh_shape = 0 and rand_center = 0, and APBS
-    gcent mol 1) and scale_mesh / scale_grid is an integer;
-  - a grid point inside a coarser cell (far from the molecule) gets the Q1
-    value of that cell, from its 8 vertices. Hanging vertices carry the
-    average of their parents, i.e. the FEM constraint, so the field is
-    continuous across cells of different size.
-The script reports how many points are nodes and the cell size used for the
-others; --hmap writes that cell size on the same grid (0 = nodal value). If
-points of the uniform region are not nodes (grid not aligned with the mesh)
-the script stops, unless --allow-interp.
-
-The VTU files are read directly (raw appended binary, as written by
-NextGenPB): only numpy is needed.
+In the uniform region of the mesh the grid points are mesh nodes when the grid
+has the mesh centre (default with --pqr: the midpoint of the bounding box of
+the atom centres, as NextGenPB with mesh_shape = 0 and rand_center = 0) and
+scale_mesh / scale_grid is an integer; otherwise the script stops, unless
+--allow-interp. --hmap writes the size of the cell used at each point
+(0 = nodal value). Only numpy is needed: the VTU files are read directly.
 
 Examples:
-  vtu2grid.py --pqr mol.pqr -o pot.dx                         # 129^3, h = 1 A (SDA default)
-  vtu2grid.py --pqr mol.pqr --scale 2 --length 128 -o pot.dx  # 257^3, h = 0.5 A
+  vtu2grid.py --pqr mol.pqr -o pot.dx                         # 129^3, h = 1 AA
+  vtu2grid.py --pqr mol.pqr --scale 2 --length 128 -o pot.dx  # 257^3, h = 0.5 AA
   vtu2grid.py total_potential_map.pvtu --pqr mol.pqr --scale 2 --length 80 -o pot.cube
 
-Units: phi in kT/e as written by NextGenPB (as APBS); --units kcal writes
-kcal/(mol e) at the temperature --T (1 kT = R T). The cube file has lengths in
-Bohr and the atoms of --pqr (atomic number guessed from the atom name).
+Units: phi in kT/e, as in APBS; --units kcal writes kcal/(mol e) at the
+temperature --T (1 kT = R T). The cube file has lengths in Bohr and the atoms
+of --pqr (atomic number guessed from the atom name).
 """
 import argparse
 import glob
@@ -237,10 +226,10 @@ def main ():
     ap.add_argument ("vtu", nargs="*", default=["potential_map_*.vtu"],
                      help=".pvtu file, .vtu pieces or glob pattern (default: potential_map_*.vtu)")
     ap.add_argument ("--pqr", help="molecule: grid centre = midpoint of the atom bounding box; atoms of the cube")
-    ap.add_argument ("--center", nargs=3, type=float, help="grid centre [A] (instead of the PQR centre)")
-    ap.add_argument ("--scale", type=float, default=1.0, help="grid points per A: h = 1/scale (default 1)")
+    ap.add_argument ("--center", nargs=3, type=float, help="grid centre [AA] (instead of the PQR centre)")
+    ap.add_argument ("--scale", type=float, default=1.0, help="grid points per AA: h = 1/scale (default 1)")
     ap.add_argument ("--length", type=float, default=128.0,
-                     help="box side [A]: dime = length*scale + 1 (default 128)")
+                     help="box side [AA]: dime = length*scale + 1 (default 128)")
     ap.add_argument ("--dime", nargs=3, type=int, help="points per side (instead of --length)")
     ap.add_argument ("--allow-interp", action="store_true",
                      help="accept grid points that are not nodes inside the uniform region")
@@ -287,18 +276,18 @@ def main ():
 
     node = ~S.notnode
     hc = S.hcell
-    print ("centre  [A]: %.4f %.4f %.4f" % tuple (c))
-    print ("origin  [A]: %.4f %.4f %.4f" % tuple (origin))
-    print ("grid       : %d x %d x %d, h = %g %g %g A" % (*n, *h))
+    print ("centre [AA]: %.4f %.4f %.4f" % tuple (c))
+    print ("origin [AA]: %.4f %.4f %.4f" % tuple (origin))
+    print ("grid       : %d x %d x %d, h = %g %g %g AA" % (*n, *h))
     print ("mesh nodes : %d / %d points (%.1f %%), nodal value, no interpolation"
            % (node.sum (), node.size, 100.0 * node.mean ()))
     hr = np.round (hc[~node], 6)
     for s in np.unique (hr):
-        print ("  in cells of %6.3f A : %d points (Q1 value of the cell)" % (s, np.sum (hr == s)))
+        print ("  in cells of %6.3f AA : %d points (Q1 value of the cell)" % (s, np.sum (hr == s)))
     finest = hc.min ()
     unaligned = np.sum (hr == np.round (finest, 6))
     if unaligned:
-        msg = ("%d points of the uniform region (cells of %g A) are not mesh nodes: the grid is "
+        msg = ("%d points of the uniform region (cells of %g AA) are not mesh nodes: the grid is "
                "not aligned with the mesh. Use scale_mesh / scale_grid integer and the mesh centre."
                % (unaligned, finest))
         if not a.allow_interp:
@@ -319,7 +308,7 @@ def main ():
     print ("written    : %s (%s)" % (a.out, fmt))
     if a.hmap:
         write (a.hmap, np.where (node, 0.0, hc).reshape (tuple (n)), origin, h,
-               "edge [A] of the mesh cell used at each point; 0 = mesh node (nodal value)")
+               "edge [AA] of the mesh cell used at each point; 0 = mesh node (nodal value)")
         print ("written    : %s" % a.hmap)
 
 
