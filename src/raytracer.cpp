@@ -98,7 +98,6 @@ ray_cache_t::operator () (double x0, double x1, unsigned direct)
     if (rank == 0)
       compute_ns_inters (it0->second);
   } else {
-    // create a new ray
     crossings_t tmp;
     tmp.point[0] = x0;
     tmp.point[1] = x1;
@@ -128,16 +127,16 @@ ray_cache_t::fill_cache ()
   MPI_Comm_size (mpicomm, &size);
 
   for (unsigned idir = 0; idir < 3; ++idir) {
-    std::vector<std::array<double, 2>> rays_vector (rays_list[idir].begin (), rays_list[idir].end ()); //copy the set content inside a vector
+    std::vector<std::array<double, 2>> rays_vector (rays_list[idir].begin (), rays_list[idir].end ());
 
-    num_req_rays[idir] = rays_vector.size (); //numb of req rays from each proc
+    num_req_rays[idir] = rays_vector.size ();
     MPI_Barrier (mpicomm);
 
-    std::vector<unsigned char> local_ser_rays_vec = serialize::write (rays_vector); //vector of char for the rays_vector
-    std::vector<unsigned char> global_ser_rays_vec; //vector with all the rays from all proc
+    std::vector<unsigned char> local_ser_rays_vec = serialize::write (rays_vector);
+    std::vector<unsigned char> global_ser_rays_vec; // on rank 0: the rays of all ranks
 
-    int ser_rays_len = local_ser_rays_vec.size (); //length of each vect of char
-    int global_ser_rays_len; //variable with total number of rays (sum all the proc rays)
+    int ser_rays_len = local_ser_rays_vec.size ();
+    int global_ser_rays_len;
 
     auto proc_ser_rays_len = std::make_unique<int[]> (size);
     auto proc_num_req_rays = std::make_unique<int[]> (size);
@@ -145,8 +144,8 @@ ray_cache_t::fill_cache ()
     auto cum_rays_vec = std::make_unique<int[]> (size);
 
 
-    std::vector<unsigned char> global_ser_map; //vector of char for the map of rank 0
-    std::vector<unsigned char> local_ser_map; //vector of char for the local map to send to each rank
+    std::vector<unsigned char> global_ser_map; // on rank 0: the replies to all ranks
+    std::vector<unsigned char> local_ser_map; // the reply to one rank
 
     int global_ser_map_len;
     int local_ser_map_len;
@@ -155,10 +154,10 @@ ray_cache_t::fill_cache ()
     auto displ_ser_map = std::make_unique<int[]> (size);
 
 
-    MPI_Reduce (&ser_rays_len, &global_ser_rays_len, 1, MPI_INT, MPI_SUM, 0, mpicomm); //fill global_ser_rays_len
+    MPI_Reduce (&ser_rays_len, &global_ser_rays_len, 1, MPI_INT, MPI_SUM, 0, mpicomm);
 
-    MPI_Gather (&ser_rays_len, 1, MPI_INT, proc_ser_rays_len.get (), 1, MPI_INT, 0, mpicomm); //fill proc_ser_rays_len
-    MPI_Gather (&num_req_rays[idir], 1, MPI_INT, proc_num_req_rays.get (), 1, MPI_INT, 0, mpicomm); //fill proc_num_req_rays
+    MPI_Gather (&ser_rays_len, 1, MPI_INT, proc_ser_rays_len.get (), 1, MPI_INT, 0, mpicomm);
+    MPI_Gather (&num_req_rays[idir], 1, MPI_INT, proc_num_req_rays.get (), 1, MPI_INT, 0, mpicomm);
 
     if (rank == 0) {
       for (int i = 1; i < size; i++) {
@@ -176,11 +175,9 @@ ray_cache_t::fill_cache ()
     std::map<std::array<double, 2>, crossings_t, map_compare> local_req_rays_map;
 
     if (rank == 0) {
-      // Transform the char rays in vector<array<double,2>>
       serialize::read (global_ser_rays_vec, rays_vector);
 
-      // Add the rays to rank 0 map:
-
+      // Reply to each rank; (*this) () casts the rays not in the cache yet.
       for (int i = 1; i < size; i++) {
         local_req_rays_map.clear ();
 
@@ -189,7 +186,7 @@ ray_cache_t::fill_cache ()
                         std::inserter (local_req_rays_map, end (local_req_rays_map)),
         [this,idir] (std::array<double,2> arr) {
           return (std::pair<std::array<double,2>, crossings_t> (arr, (*this) (arr[0], arr[1],idir)));
-        }); //return ((this->rays).find(arr));
+        });
 
         local_ser_map = write_map (local_req_rays_map);
         proc_ser_map_len[i] = local_ser_map.size ();
@@ -222,17 +219,14 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
                                       double* l_cr, double* r_cr, double scale, const std::string* configFile)
 {
   ns = std::make_unique<NS::NanoShaper> (atoms, surf_type, surf_param, stern_layer, num_threads,configFile);
-  // set here a consistent grid scale
   ns->setConfig<double> ("Grid_scale", scale);
   ns->setConfig<bool> ("Accurate_Triangulation",true);
   ns->setConfig<double> ("Self_Intersections_Grid_Coefficient", 1.5);
 
   ns->setConfig<bool> ("Build_epsilon_maps",true);
 
-  // build the grid in the new mode
   ns->setConfig<bool> ("PB_grid_mode",true);
 
-  // impose here the min and max of the cube
   ns->setConfig<double> ("xmin",l_cr[0]);
   ns->setConfig<double> ("ymin",l_cr[1]);
   ns->setConfig<double> ("zmin",l_cr[2]);
@@ -242,10 +236,9 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
   ns->setConfig<double> ("zmax",r_cr[2]);
   ns->buildAnalyticalSurface ();
 
-  // remember to set this to true in order to collect rays intersections data
+  // colourGrid stores the ray crossings only with this set
   ns->setCollectGridRays (true);
   ns->colourGrid ();
-  // retrieve intersections data from the map
 
   rays = ns->getRaysMap ();
 
@@ -271,17 +264,14 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
   ns->setConfig<bool> ("PB_grid_mode", true);
   ns->setConfig<bool> ("PB_aligned_grid_mode", true);
 
-  // Internal-cavity detection/filling. When enabled, enclosed voids with volume
-  // <= cavity_vol [A^3] are filled in verticesInsidenessMap, so the exported
-  // cavity-filled vertex_colors mark them inside (eps_in, no mobile ions).
+  // Cavities with volume <= cavity_vol [AA^3] are filled: their vertices
+  // are coloured inside (eps_in, no ions).
   ns->setConfig<bool> ("Cavity_Detection_Filling", cavity_fill);
   ns->setConfig<double> ("Conditional_Volume_Filling_Value", cavity_vol);
 
-  // PB-aligned (Approccio B): shift the NS input box up by +hside so the
-  // marching-cubes triangulation lattice (which sits at DS->x - hside) lands
-  // exactly on the PB/FEM nodes l_cr + i*h. colourGrid exports vertex_colors and
-  // edge_crossings keyed on that staggered lattice (ns_origin = DS->x - hside =
-  // l_cr), so vertex_color()/aligned_edge_crossings() formulas are unchanged.
+  // The marching-cubes lattice of NanoShaper sits half a cell (hside) below
+  // its grid points: shifting the box up by hside puts it on the PB nodes
+  // l_cr + i h. vertex_colors and edge_crossings are indexed on this lattice.
   const double hside = 0.5 / scale;
   ns->setConfig<double> ("xmin", l_cr[0] + hside);
   ns->setConfig<double> ("ymin", l_cr[1] + hside);
@@ -290,8 +280,8 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
   ns->setConfig<double> ("ymax", r_cr[1] + hside);
   ns->setConfig<double> ("zmax", r_cr[2] + hside);
 
-  // Smoothing displaces vertList off the analytical crossing positions, which
-  // would break the OFF <-> edge_crossings match (both must share vertList).
+  // No smoothing: the triangulation shares its vertices with edge_crossings,
+  // and smoothing would move them off the surface crossings.
   ns->setConfig<bool> ("Smooth_Mesh", false);
 
   if (do_triangulate) {
@@ -336,10 +326,9 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
 void
 ray_cache_t::broadcast_aligned_surface ()
 {
-  // Only called when refine_surface will run before scatter_aligned_surface.
-  // Broadcasts aligned_mode flag and vertex_colors so all ranks can answer
-  // vertex_color() queries during parallel mesh refinement.
-  // The grid descriptor and edge data are handled in scatter_aligned_surface.
+  // Called before refine_surface: sends aligned_mode and vertex_colors to all
+  // ranks. The grid descriptor and the edge crossings are sent by
+  // scatter_aligned_surface.
   int enabled = aligned_mode ? 1 : 0;
   MPI_Bcast (&enabled, 1, MPI_INT, 0, MPI_COMM_WORLD);
   aligned_mode = enabled != 0;
@@ -362,10 +351,8 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
   if (size == 1)
     return;
 
-  // Broadcast aligned_mode flag and grid descriptor to all ranks.
-  // If broadcast_aligned_surface was called earlier (refine path), the
-  // re-broadcast of grid is harmless (< 100 bytes).  If it was not called
-  // (no-refine path), this is the first time non-zero ranks receive the data.
+  // aligned_mode was already sent if refine_surface ran; the grid descriptor
+  // is sent only here.
   {
     int enabled = aligned_mode ? 1 : 0;
     MPI_Bcast (&enabled, 1, MPI_INT, 0, MPI_COMM_WORLD);
@@ -377,10 +364,9 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
   MPI_Bcast (&aligned_surface.grid, static_cast<int> (sizeof (NS::PBAlignedGridDescriptor)),
              MPI_BYTE, 0, MPI_COMM_WORLD);
 
-  // Non-zero ranks no longer need the broadcast vertex_colors (used only for
-  // refine_surface).  Free them now, before scatter allocates working arrays,
-  // to minimise peak RSS.  Rank 0 keeps the full arrays to serve scatter requests.
-  // In the no-refine path vertex_colors was never broadcast, so this is a no-op.
+  // The other ranks used the full vertex_colors only in refine_surface: free
+  // them before the exchange allocates its buffers. Rank 0 keeps the full
+  // arrays to answer the requests.
   if (rank != 0)
     std::vector<uint8_t> ().swap (aligned_surface.vertex_colors);
 
@@ -447,9 +433,9 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
   for (int d = 0; d < 3; ++d)
     my_elist[d].assign (esets[d].begin (), esets[d].end ());
 
-  // Rank 0 builds its own local maps directly from the full arrays.
-  // Only vertices with color != 0 and edges with crossings are stored: a missing
-  // key already reads as color 0 / no crossing, and ~99% of the edges are empty.
+  // Rank 0 fills its maps from the full arrays. The maps keep only vertices
+  // with colour != 0 and edges with crossings: a missing key reads as colour 0
+  // or no crossing.
   if (rank == 0) {
     for (int64_t vid : my_vlist)
       if (aligned_surface.vertex_colors[static_cast<size_t> (vid)])
@@ -467,8 +453,7 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
   }
 
   if (size > 1) {
-    // ---- Vertex colour exchange ----
-    // Rank 0 participates with empty send (count=0); it already built local maps above.
+    // Vertex colours. Rank 0 requests none, its maps are filled above.
     {
       int64_t my_send_count = (rank != 0) ? static_cast<int64_t> (my_vlist.size ()) : 0;
 
@@ -527,7 +512,7 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
             local_vertex_colors[my_vlist[i]] = my_vcolors[i];
     }
 
-    // ---- Edge crossings exchange (per direction) ----
+    // Edge crossings, one direction at a time
     for (unsigned dir = 0; dir < 3; ++dir) {
       auto& my_edir = my_elist[dir];
 
@@ -637,8 +622,7 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
 
   use_local_maps = true;
 
-  // Free full arrays on all ranks: non-zero ranks already freed vertex_colors
-  // above; rank 0 frees everything here now that local maps are populated.
+  // All ranks read the local maps from now on: free the full arrays.
   std::vector<uint8_t> ().swap (aligned_surface.vertex_colors);
   for (int d = 0; d < 3; ++d) {
     std::vector<uint32_t> ().swap (aligned_surface.edge_offsets[d]);
@@ -653,11 +637,9 @@ ray_cache_t::vertex_color (double x, double y, double z) const
   const double coords[3] = {x, y, z};
   int idx[3] = {0, 0, 0};
 
-  // Pass 1: locate the nearest NS node on every axis. A node outside the NS
-  // lattice in any axis is definitely outside the molecule (return 0) and must
-  // never reach the alignment check below: far-field octree nodes routinely
-  // have one in-range coordinate while the others are far out of range, and the
-  // alignment abort must not fire on those.
+  // A node outside the NanoShaper lattice on any axis is outside the molecule.
+  // Test all axes before the alignment check: far-field nodes can be in range
+  // on one axis without sitting on the lattice.
   for (int d = 0; d < 3; ++d) {
     const double scaled = (coords[d] - aligned_surface.grid.ns_origin[d]) / aligned_surface.grid.h;
     idx[d] = static_cast<int> (std::llround (scaled));
@@ -666,7 +648,7 @@ ray_cache_t::vertex_color (double x, double y, double z) const
       return 0;
   }
 
-  // Pass 2: only nodes fully inside the NS box must coincide with the lattice.
+  // A node inside the NanoShaper box must sit on the lattice.
   for (int d = 0; d < 3; ++d) {
     const double snapped = aligned_surface.grid.ns_origin[d] + idx[d] * aligned_surface.grid.h;
     const double mismatch = std::fabs (coords[d] - snapped);
@@ -710,9 +692,8 @@ ray_cache_t::aligned_edge_crossings (unsigned dir, double x1, double x2,
   else
     fixed_axes = {0, 1};
 
-  // Pass 1: locate both fixed axes. If either is outside the NS lattice the edge
-  // cannot cross the surface (return) and must not trip the alignment abort for
-  // the other axis.
+  // An edge outside the lattice on a fixed axis cannot cross the surface. As
+  // in vertex_color, test both axes before the alignment check.
   for (int q = 0; q < 2; ++q) {
     const int axis = fixed_axes[q];
     const double scaled = (ray[q] - aligned_surface.grid.ns_origin[axis]) / aligned_surface.grid.h;
@@ -722,7 +703,7 @@ ray_cache_t::aligned_edge_crossings (unsigned dir, double x1, double x2,
       return;
   }
 
-  // Pass 2: require the edge's fixed coordinates to sit on the NS lattice.
+  // The fixed coordinates must sit on the lattice.
   for (int q = 0; q < 2; ++q) {
     const int axis = fixed_axes[q];
     const double snapped = aligned_surface.grid.ns_origin[axis] + fixed[q] * aligned_surface.grid.h;
@@ -812,14 +793,14 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
     bool compute_normals = true;
 
 
-    if (ct.point[0] < l_c[1] || ct.point[1] < l_c[2] || ct.point[0] > r_c[1] || ct.point[1] > r_c[2]) { //out of the molecule
+    if (ct.point[0] < l_c[1] || ct.point[1] < l_c[2] || ct.point[0] > r_c[1] || ct.point[1] > r_c[2]) { // outside the box: no crossings
       ct.init = 1;
       return;
     }
 
     std::cout << "Sending new ray in x direction for NS!" << std::endl;
     ns->setDirection (ct.dir);
-    std::vector<std::pair<double,double*>> ints_norms; //intersections and normals
+    std::vector<std::pair<double,double*>> ints_norms; // crossing, normal
     ns->castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
 
     if (ints_norms.size () != 0) {
@@ -840,14 +821,14 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
     bool compute_normals = true;
 
 
-    if (ct.point[0] < l_c[0] || ct.point[1] < l_c[2] || ct.point[0] > r_c[0] || ct.point[1] > r_c[2]) { //out of the molecule
+    if (ct.point[0] < l_c[0] || ct.point[1] < l_c[2] || ct.point[0] > r_c[0] || ct.point[1] > r_c[2]) { // outside the box: no crossings
       ct.init = 1;
       return;
     }
 
     std::cout << "Sending new ray in y direction for NS!" << std::endl;
     ns->setDirection (ct.dir);
-    std::vector<std::pair<double,double*>> ints_norms; //intersections and normals
+    std::vector<std::pair<double,double*>> ints_norms; // crossing, normal
     ns->castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
 
     if (ints_norms.size () != 0) {
@@ -868,14 +849,14 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
     bool compute_normals = true;
 
 
-    if (ct.point[0] < l_c[0] || ct.point[1] < l_c[1] || ct.point[0] > r_c[0] || ct.point[1] > r_c[1]) { //out of the molecule
+    if (ct.point[0] < l_c[0] || ct.point[1] < l_c[1] || ct.point[0] > r_c[0] || ct.point[1] > r_c[1]) { // outside the box: no crossings
       ct.init = 1;
       return;
     }
 
     std::cout << "Sending new ray in z direction for NS!" << std::endl;
     ns->setDirection (ct.dir);
-    std::vector<std::pair<double,double*>> ints_norms; //intersections and normals
+    std::vector<std::pair<double,double*>> ints_norms; // crossing, normal
     ns->castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
 
     if (ints_norms.size () != 0) {
@@ -894,10 +875,7 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
 }
 
 
-//! Convert an crossings_t object
-//!  to a vector of bytes that can
-//!  be saved to a binary file or transmitted through
-//!  a channel such as a socket or sent as an MPI message.
+//! Bytes of a crossings_t: dir, init, point, inters, normals.
 std::vector<unsigned char>
 ray_cache_t::write_ct (const crossings_t& ct)
 {
@@ -921,7 +899,7 @@ ray_cache_t::read_ct (const std::vector<unsigned char>& data, crossings_t& ct)
 {
 
   size_t size_fixed = sizeof (unsigned) + sizeof (bool) + sizeof (double)*2;
-  size_t size_non_fixed = 4*sizeof (double); // + sizeof(bool);
+  size_t size_non_fixed = 4*sizeof (double); // a crossing and its normal
   size_t numel_flags = ( (data.size () * sizeof (unsigned char)) - size_fixed) / size_non_fixed;
 
   std::copy (data.begin (), data.begin () + sizeof (unsigned),
@@ -951,8 +929,8 @@ ray_cache_t::read_ct (const std::vector<unsigned char>& data, crossings_t& ct)
 std::vector<unsigned char>
 ray_cache_t::write_map (const std::map<std::array<double, 2>, crossings_t, map_compare>& container)
 {
-  size_t numel = container.size (); //number of elements inside the container
-  size_t size = numel * (sizeof (double)*2); //array of double
+  size_t numel = container.size ();
+  size_t size = numel * (sizeof (double)*2); // the keys
 
   std::vector<unsigned char> res (size, 0);
 
@@ -976,7 +954,7 @@ ray_cache_t::write_map (const std::map<std::array<double, 2>, crossings_t, map_c
   }
 
   std::vector<unsigned char> tmp2 = serialize::write (num_flags);
-  res.insert (res.begin (), tmp2.begin (), tmp2.end ()); //at the begin the info about map size
+  res.insert (res.begin (), tmp2.begin (), tmp2.end ()); // header: number of rays, crossings per ray
 
   return res;
 }
