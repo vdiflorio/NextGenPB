@@ -832,7 +832,7 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
       }
     }
 
-    ct.init = 1; //ray is now initialized
+    ct.init = 1;
   }
 
   if (ct.dir == 1) {
@@ -860,7 +860,7 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
       }
     }
 
-    ct.init = 1; //ray is now initialized
+    ct.init = 1;
   }
 
   if (ct.dir == 2) {
@@ -888,7 +888,7 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
       }
     }
 
-    ct.init = 1; //ray is now initialized
+    ct.init = 1;
   }
 
 }

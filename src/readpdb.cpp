@@ -132,7 +132,6 @@ void load_radii (const std::string& filename, std::vector<NS::Atom>& atoms)
 
   std::string line;
 
-  // Leggi le righe dati
   while (std::getline (infile, line)) {
     // Rimuovi commenti
     size_t excl = line.find ('!');
@@ -140,7 +139,6 @@ void load_radii (const std::string& filename, std::vector<NS::Atom>& atoms)
     if (excl != std::string::npos)
       line = line.substr (0, excl);
 
-    // Rimuovi spazi iniziali e righe vuote
     line.erase (0, line.find_first_not_of (" \t\r\n"));
 
     if (line.empty()) continue;
@@ -174,7 +172,6 @@ void load_charges (const std::string& filename, std::vector<NS::Atom>& atoms)
 
   std::string line;
 
-  // Leggi le righe dati
   while (std::getline (infile, line)) {
     // Rimuovi commenti
     size_t excl = line.find ('!');
@@ -182,7 +179,6 @@ void load_charges (const std::string& filename, std::vector<NS::Atom>& atoms)
     if (excl != std::string::npos)
       line = line.substr (0, excl);
 
-    // Rimuovi spazi iniziali e righe vuote
     line.erase (0, line.find_first_not_of (" \t\r\n"));
 
     if (line.empty()) continue;
@@ -221,7 +217,7 @@ void write_pqr (const std::string& filename, const std::vector<NS::Atom>& atoms)
                   i + 1,
                   a.ai.name.c_str(),
                   a.ai.resName.c_str(),
-                  a.ai.chain.empty() ? ' ' : a.ai.chain[0], // Usa solo il primo carattere
+                  a.ai.chain.empty() ? ' ' : a.ai.chain[0],
                   a.ai.resNum,
                   a.pos[0],
                   a.pos[1],

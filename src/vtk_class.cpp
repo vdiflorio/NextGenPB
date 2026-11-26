@@ -48,7 +48,6 @@ VTKWriter:: writeFieldVtuBinary_local (tmesh_3d& tmsh,
 void
 VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std::string> &baseNames, int numRanks)
 {
-  // Nome del file pvtu
   if (fieldNames.size() != baseNames.size()) {
     throw std::runtime_error ("Error: different number of field and names! ");
   }
@@ -57,19 +56,16 @@ VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std
 
     std::string pvtuFilename = "total_"+baseNames[i]+".pvtu";
 
-    // Apri il file
     std::ofstream pvtuFile (pvtuFilename);
 
     if (!pvtuFile.is_open()) {
       throw std::runtime_error ("Error: impossible to create the file " + pvtuFilename);
     }
 
-    // Scrivi l'intestazione
     pvtuFile << "<?xml version=\"1.0\"?>\n";
     pvtuFile << "<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n";
     pvtuFile << "  <PUnstructuredGrid>\n";
 
-    // Scrivi le sezioni PPoints, PCells e PPointData
     pvtuFile << "    <PPoints>\n";
     pvtuFile << "      <PDataArray type=\"Float64\" NumberOfComponents=\"3\" Name=\"Array\"/>\n";
     pvtuFile << "    </PPoints>\n";
@@ -80,21 +76,17 @@ VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std
     pvtuFile << "      <PDataArray type=\"Int32\" Name=\"types\"/>\n";
     pvtuFile << "    </PCells>\n";
 
-    // Aggiungi i dati per ogni campo
     pvtuFile << "    <PPointData>\n";
     pvtuFile << "      <PDataArray type=\"Float64\" Name=\"" << fieldNames[i] << "\"/>\n";
     pvtuFile << "    </PPointData>\n";
 
-    // Aggiungi i riferimenti ai file .vtu per ogni campo e rank
     for (int rank = 0; rank < numRanks; ++rank)
       pvtuFile << "    <Piece Source=\""
                << baseNames[i] << "_" << std::setfill ('0') << std::setw (4) << rank << ".vtu\"/>\n";
 
-    // Chiudi le sezioni
     pvtuFile << "  </PUnstructuredGrid>\n";
     pvtuFile << "</VTKFile>\n";
 
-    // Chiudi il file
     pvtuFile.close();
     std::cout << "File .pvtu create: " << pvtuFilename << std::endl;
   }
@@ -170,30 +162,24 @@ void VTKWriter::preparingData_local (const distributed_vector& field,
        quadrant != tmsh.end_quadrant_sweep();
        ++quadrant) {
 
-    // Coordinate dei nodi estremi del quadrante
     double x1 = quadrant->p (0, 0), y1 = quadrant->p (1, 0), z1 = quadrant->p (2, 0);
     double x2 = quadrant->p (0, 7), y2 = quadrant->p (1, 7), z2 = quadrant->p (2, 7);
 
-    // Controllo se il quadrante è nella regione desiderata
     if ((x1 > l_cr[0]) && (x2 < r_cr[0]) &&
         (y1 > l_cr[1]) && (y2 < r_cr[1]) &&
         (z1 > l_cr[2]) && (z2 < r_cr[2])) {
-      // Itera sui nodi del quadrante
       for (int ii = 0; ii < 8; ++ii) {
         int global_index = quadrant->gt (ii);
 
-        // Verifica se il nodo è già stato aggiunto
         if (global_to_local[global_index] == -1) {
           if (rank==1) {
             std::cout << f_loc.size()<<" " << global_to_local[global_index] << "  " << global_index <<std::endl;
           }
 
-          // Nodo nuovo: aggiungilo a p e aggiorna il mapping
           for (int jj = 0; jj < 3; ++jj) {
             p.push_back (quadrant->p (jj, ii));
           }
 
-          // Calcola il valore del campo per il nodo
           double field_value = 0.0;
 
           if (!quadrant->is_hanging (ii)) {
@@ -211,36 +197,29 @@ void VTKWriter::preparingData_local (const distributed_vector& field,
 
           f_loc.push_back (field_value);
 
-          // Registra il nodo nella lista dei nodi univoci
           global_to_local[global_index] = nnodes++;
         }
 
-        // Aggiungi l'indice del nodo al vettore di connettività
         t.push_back (global_to_local[global_index]);
       }
 
-      // Incrementa il numero di elementi
       ++nelems;
     }
   }
 
-  // Calcolo del numero di nodi
   nnodes = f_loc.size();
 }
 
 void
 VTKWriter::setBaseName (std::string basename_, int rank_)
 {
-  // Se il basename è vuoto, usa 'default'
   basename = basename_.empty() ? "default" : basename_;
   rank = rank_;
 
-  // Genera il nuovo nome del file
   snprintf (filename, sizeof (filename), "%s_%4.4d.vtu", basename.c_str(), rank);
 
   // Azzerare l'offset quando viene cambiato il nome del file
   offsetCounter = 0;
-  // Azzera il datacontainer e gli alti ogetti
   ByteArray().swap (dataContainer);
   int nnodes;
   int nelems;
@@ -263,14 +242,12 @@ VTKWriter::setFieldName (std::string &fieldname_)
 void
 VTKWriter::initializeFile()
 {
-  // Apre il file in modalità sovrascrittura
   file.open (filename, std::ios::binary | std::ios::trunc);
 
   if (!file.is_open()) {
     throw std::runtime_error ("Errore: impossibile aprire il file " + std::string (filename));
   }
 
-  // Scrive l'intestazione del file
   file << "<?xml version=\"1.0\"?>\n";
   // version 1.0 + header_type UInt64: 64-bit block headers (see serializeDataWithHeader)
   file << "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n";
@@ -310,7 +287,6 @@ ByteArray serializeDataWithHeader (const std::vector<T>& data)
   const char* headerBytes = reinterpret_cast<const char*> (&blockSize);
   rawData.insert (rawData.end(), headerBytes, headerBytes + sizeof (uint64_t));
 
-  // Aggiungere i dati veri e propri
   const char* dataBytes = reinterpret_cast<const char*> (data.data());
   rawData.insert (rawData.end(), dataBytes, dataBytes + blockSize);
 
@@ -320,10 +296,8 @@ ByteArray serializeDataWithHeader (const std::vector<T>& data)
 void
 VTKWriter::appendData (const ByteArray& rawData)
 {
-  // Aggiunge i dati binari al contenitore principale
   dataContainer.insert (dataContainer.end(), rawData.begin(), rawData.end());
 
-  // Aggiorna l'offset (la dimensione totale dei dati scritti finora)
   offsetCounter += rawData.size();
 }
 
@@ -346,14 +320,14 @@ void VTKWriter::writeConnectivity()
   file << "<DataArray type=\"Int32\" Name=\"connectivity\" format=\"appended\" offset=\"" << offsetCounter << "\">\n";
   file << "</DataArray>\n";
 
-  ByteArray rawData = serializeDataWithHeader (t); // Serializza i dati come Int32
-  appendData (rawData); // Aggiunge al contenitore binario
+  ByteArray rawData = serializeDataWithHeader (t);
+  appendData (rawData);
 }
 
 void VTKWriter::writeOffsets()
 {
   std::vector<int> offsets (nelems);
-  int nodesPerCell = 8; // Supponendo celle cubiche 3D
+  int nodesPerCell = 8;
 
   // Cell offsets are written as Int32 (as declared in the .pvtu): fail loudly instead of wrapping.
   if (static_cast<int64_t> (nelems) * nodesPerCell > INT32_MAX)
@@ -387,13 +361,13 @@ void
 VTKWriter::writeGrid()
 {
   file << "<Points>\n";
-  writeDataArray ("Float64", "Array", 3, p, nnodes); // Scrive i nodi della mesh
+  writeDataArray ("Float64", "Array", 3, p, nnodes);
   file << "</Points>\n";
 
   file << "<Cells>\n";
-  writeConnectivity(); // Scrive la connettività
-  writeOffsets(); // Scrive gli offset
-  writeCellTypes(); // Scrive i tipi delle celle
+  writeConnectivity();
+  writeOffsets();
+  writeCellTypes();
   file << "</Cells>\n";
 }
 

@@ -892,7 +892,6 @@ poisson_boltzmann::parse_options (int argc, char **argv)
                 << "\nTo select one use --prmfile or --potfile option followed by the desired file.\n";
   }
 
-  // Cerca il file, dando precedenza a --prmfile se entrambi sono presenti
   if (g.search ("--prmfile")) {
     optionsfilename = g.next ("../../data/options.prm");
   } else if (g.search ("--potfile")) {
@@ -933,7 +932,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
   // =============================
   if (g.search ("--pqrfile")) {
     pqrfilename = g.next ("");
-    filetype = "pqr"; // Forza il filetype a pqr se viene specificato un file
+    filetype = "pqr";
   }
 
   if (rank == 0)
@@ -1226,12 +1225,10 @@ poisson_boltzmann::parse_options (int argc, char **argv)
 // ====================================
 void compute_dominant_eigenvector (double cov[3][3], double axis[3])
 {
-  // Inizializza axis = (1,0,0)
   axis[0] = 1.0;
   axis[1] = 0.0;
   axis[2] = 0.0;
 
-  // Potenza iterativa per il vettore principale
   for (int iter = 0; iter < 20; ++iter) {
     double x = cov[0][0]*axis[0] + cov[0][1]*axis[1] + cov[0][2]*axis[2];
     double y = cov[1][0]*axis[0] + cov[1][1]*axis[1] + cov[1][2]*axis[2];
@@ -1264,7 +1261,6 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
   center[1] /= atoms.size();
   center[2] /= atoms.size();
 
-  // Traslazione
   for (auto &a : atoms) {
     a.pos[0] -= center[0];
     a.pos[1] -= center[1];
@@ -1291,7 +1287,6 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
   double axis[3];
   compute_dominant_eigenvector (cov, axis);
 
-  // Normalizza
   double norm = std::sqrt (axis[0]*axis[0] + axis[1]*axis[1] + axis[2]*axis[2]);
 
   if (norm > 1e-12) {
@@ -1329,7 +1324,6 @@ void align_atoms_to_Z (std::vector<NS::Atom> &atoms)
     R[2][2] = c + vz*vz*k;
   }
 
-  // 5. Applica rotazione
   for (auto &a : atoms) {
     double x = a.pos[0], y = a.pos[1], z = a.pos[2];
     a.pos[0] = R[0][0]*x + R[0][1]*y + R[0][2]*z;
@@ -1565,13 +1559,11 @@ poisson_boltzmann::broadcast_vectors ()
   int size_vec = charge_atoms.size ();
   MPI_Bcast (&size_vec, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
-  // Ogni processo alloca il vettore
   pos_atoms.resize (size_vec);
   charge_atoms.resize (size_vec);
   r_atoms.resize (size_vec);
   index_atoms.resize (size_vec);
 
-  // Effettuare il broadcast del vettore
   MPI_Bcast (pos_atoms.data (), size_vec * 3, MPI_DOUBLE, 0, MPI_COMM_WORLD);
   MPI_Bcast (charge_atoms.data (), size_vec, MPI_DOUBLE, 0, MPI_COMM_WORLD);
   MPI_Bcast (r_atoms.data (), size_vec, MPI_DOUBLE, 0, MPI_COMM_WORLD);
@@ -1636,23 +1628,19 @@ operator>> (std::basic_istream<char>& inputfile, NS::Atom &a)
   std::string token;
   inputfile >> token;
 
-  // Verifica se è un numero (resNum) oppure una stringa (chain)
   bool is_number = !token.empty() &&
                    (std::isdigit (token[0]) || token[0] == '-' || token[0] == '+');
 
   if (is_number) {
-    // Era resNum - metti solo il token indietro nello stream
     for (auto it = token.rbegin(); it != token.rend(); ++it) {
       inputfile.putback (*it);
     }
 
-    a.ai.chain.clear(); // Nessuna catena specificata
+    a.ai.chain.clear();
   } else {
-    // Era chain - leggi il resNum successivo
     a.ai.chain = token;
   }
 
-  // Ora leggi i dati numerici
   inputfile >> a.ai.resNum >> a.pos[0] >> a.pos[1] >> a.pos[2]
             >> a.charge >> a.radius;
 
@@ -3691,7 +3679,6 @@ poisson_boltzmann::write_potential_on_atoms_fast ()
     local_lines.push_back (oss.str());
   }
 
-  // Serializzazione delle stringhe
   std::string local_data;
 
   for (const auto& line : local_lines)
@@ -3721,7 +3708,6 @@ poisson_boltzmann::write_potential_on_atoms_fast ()
                all_sizes.data(), displs.data(), MPI_CHAR,
                0, mpicomm);
 
-  // Solo rank 0 scrive sul file
   if (rank == 0) {
     std::ofstream phi_atoms ("phi_on_atoms.txt");
     phi_atoms << global_data;
