@@ -17,6 +17,6 @@ int cerca_atomo_wrapper(p8est_t* p4est,
         which_tree,
         quadrant,
         local_num,
-        point   // this is the index of the atom being searched
+        point
     );
 }
