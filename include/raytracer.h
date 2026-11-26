@@ -28,7 +28,6 @@
 #include <cstdint>
 #include <mpi.h>
 #include <nanoshaper.h>
-// #include <raytracer_datatype.h>
 
 #include "json.hpp"
 #include "serialize.h"
@@ -40,23 +39,19 @@ class tmesh_3d;
 struct
   ray_cache_t {
 
-  rays_t rays; //map that contains all the rays in the 3 direction
+  rays_t rays; // crossings of each ray, one map per direction
   bool aligned_mode = false;
   NS::PBAlignedSurfaceData aligned_surface;
-  // Fraction of a cell (h) tolerated when snapping a PB/FEM node onto the
-  // NanoShaper lattice in vertex_color()/aligned_edge_crossings(). NanoShaper
-  // re-derives its grid in buildGrid() (cube fit, odd igrid, midpoint recenter),
-  // so its exported lattice can sit a tiny sub-cell offset (~1e-3 cells) off the
-  // p4est grid even when the two are otherwise identical. 1e-2*h absorbs that
-  // benign phase while still aborting on a genuinely wrong grid (different h,
-  // swapped axes, ~h/2 ambiguity). round() already maps to the correct nearest
-  // node for any offset below this, so the color/crossing read stays correct.
+  // Tolerance, as a fraction of h, for a PB node to sit on the NanoShaper
+  // lattice in vertex_color and aligned_edge_crossings. NanoShaper rebuilds
+  // the grid from the box, so its lattice can be off the PB nodes by a small
+  // fraction of a cell; a wrong grid (other h, half-cell shift) is off by more
+  // and stops the run.
   double aligned_tol = 1.e-2;
 
-  // Sparse local storage populated by scatter_aligned_surface().
-  // When use_local_maps is true, vertex_color() and aligned_edge_crossings()
-  // query these instead of the full aligned_surface arrays. Only vertices with
-  // color != 0 and edges with at least one crossing are stored (missing = 0 / none).
+  // Filled by scatter_aligned_surface, then read by vertex_color and
+  // aligned_edge_crossings in place of aligned_surface. Only vertices with
+  // colour != 0 and edges with crossings are stored.
   bool use_local_maps = false;
   std::unordered_map<int64_t, uint8_t> local_vertex_colors;
   std::array<std::unordered_map<int64_t, std::vector<NS::PBEdgeCrossing>>, 3> local_edge_crossings;
@@ -66,12 +61,11 @@ struct
   int count_new_dir[3] = {0, 0, 0};
   int count_cache_dir[3] = {0, 0, 0};
   int count = 0;
-  // unsigned dir; //direction of the ray
   std::unique_ptr<NS::NanoShaper> ns;
   double l_c[3] = {0, 0, 0};
   double r_c[3] = {0, 0, 0};
   int num_req_rays[3] = {0, 0, 0};
-  std::array<std::set<std::array<double, 2>, map_compare>, 3> rays_list; //list of req rays
+  std::array<std::set<std::array<double, 2>, map_compare>, 3> rays_list; // rays requested on this rank, cast by fill_cache
 
   crossings_t &
   operator () (double x0, double x1, unsigned dir = 1);
@@ -108,10 +102,10 @@ struct
                           const std::array<double, 2>& ray,
                           std::vector<NS::PBEdgeCrossing>& crossings) const;
 
-  // Surface crossing of the PB edge [x1,x2]; frac = (p - x1)/(x2 - x1) in [0,1].
-  // Accepts crossings up to aligned_tol*|x2-x1| outside the edge: where the
-  // surface passes through a node, NanoShaper can place the vertex of this edge
-  // ~1e-4 A beyond it. Returns false if the edge has no crossing.
+  // Surface crossing of the PB edge [x1,x2], frac = (p - x1)/(x2 - x1) in
+  // [0,1]; false if the edge has none. Crossings up to aligned_tol*|x2-x1|
+  // outside the edge count: where the surface passes through a node,
+  // NanoShaper can put the vertex just beyond it.
   bool
   aligned_edge_crossing (unsigned dir, double x1, double x2,
                          const std::array<double, 2>& ray,
