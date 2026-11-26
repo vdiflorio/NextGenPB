@@ -44,7 +44,7 @@ int parse_line_to_atom_radius (const std::string& line, NS::Atom& atom)
   std::string tokens[6];
   int count = 0;
 
-  while (iss >> tokens[count] && count < 6) {
+  while (count < 6 && iss >> tokens[count]) {
     count++;
   }
 
@@ -85,7 +85,7 @@ int parse_line_to_atom_charge (const std::string& line, NS::Atom& atom)
   std::string tokens[6];
   int count = 0;
 
-  while (iss >> tokens[count] && count < 6) {
+  while (count < 6 && iss >> tokens[count]) {
     count++;
   }
 
