@@ -108,12 +108,12 @@ main (int argc, char **argv)
 
   if (rank == 0) {
     std::cout << "\n=== [ Building Surface with NanoShaper ] ===\n";
-    if (pb.coupling_mode == 1) {          // legacy: castAxisOrientedRay + raysArrayMap
+    if (pb.coupling_mode == 1) {          // legacy coupling
       if (pb.cavity_filling == 1)
         std::cout << "[legacy coupling] cavity_filling is ignored in legacy mode.\n";
       ray_cache.init_analytical_surf_ns (pb.atoms, pb.surf_type, pb.surf_param,
           pb.stern_layer, pb.num_threads, pb.l_cr, pb.r_cr, pb.scale);
-    } else {                              // aligned (default): PBAlignedSurfaceData
+    } else {                              // aligned coupling (default)
       ray_cache.init_aligned_surface_ns (pb.atoms, pb.surf_type, pb.surf_param,
           pb.stern_layer, pb.num_threads, pb.l_cr, pb.r_cr, pb.scale,
           nullptr, pb.surf_potential == 1, pb.cavity_filling == 1, pb.cavity_vol_thresh);
@@ -135,7 +135,6 @@ main (int argc, char **argv)
     std::cout << "\n============ [ Building Grid ] =============\n";
   }
 
-  // Initialize the mesh depending on the settings
   if (pb.mesh_shape == 0 || pb.refine_box == 1 || pb.mesh_shape == 4) {
     pb.init_tmesh_with_refine_scale();
   } else if (pb.mesh_shape == 3) {
@@ -181,7 +180,7 @@ main (int argc, char **argv)
     TOC ("refine the box");
   }
 
-  // Replace full broadcast data with per-rank local maps now that the mesh is final.
+  // Each rank keeps the surface data of its own part of the final mesh.
   TIC ();
   if (pb.coupling_mode == 0)
     ray_cache.scatter_aligned_surface (pb.tmsh);
@@ -231,9 +230,8 @@ main (int argc, char **argv)
       std::cout << "Neumann\n";
   }
 
-  // The nonlinear path skips this: assemple_system_matrix
-  // frees reaction_nodes / ones / rho_fixed, which the Newton loop reuses
-  // every iteration. A ~0ms timing here is expected when linearized = 0.
+  // Linear solver only: assemple_system_matrix frees rho_fixed and ones,
+  // which newton_solve uses at every iteration.
   if (pb.linearized == 1)
     pb.assemple_system_matrix (ray_cache);
 
@@ -272,7 +270,8 @@ main (int argc, char **argv)
 
   TOC ("Compute numerical solution");
 
-  // Before energy_pot_field, which frees the atom positions and charges.
+  // Before energy_pot_field, which frees the atom positions and charges
+  // when pot_field.dat is not written.
   if (pb.calc_forces == 1) {
     TIC ();
     if (pb.compute_forces ())
@@ -292,13 +291,9 @@ main (int argc, char **argv)
     TOC ("Write dataset")
   }
 
-  // Energy / potential / field post-processing (energy_pot_field).
-  // It is a boundary-integral representation built from phi and its normal
-  // flux on the molecular surface: it only relies on -div(eps grad phi) =
-  // rho_ion in the solvent, whatever rho_ion(phi) is, so it holds for the
-  // nonlinear model too and gives G_coul + G_pol + G_ion_dir = 1/2 sum_i q_i phi(r_i).
-  // For linearized = 0 the free energy has one extra term, the excess
-  // ionic (volume) integral, added below by energy_excess_nonlinear.
+  // energy_pot_field uses only phi and its normal flux on the surface, so it
+  // holds for the nonlinear models too. With linearized = 0 and
+  // calc_energy = 2, energy_excess_nonlinear adds the excess ionic term.
   if (pb.calc_potential_term > 0 || pb.calc_field_term > 0 || pb.calc_energy > 0) {
     TIC ();
     pb.energy_pot_field (ray_cache);
@@ -314,9 +309,9 @@ main (int argc, char **argv)
   if (pb.surf_potential == 1) {
     TIC ();
     if (pb.coupling_mode == 0)
-      pb.write_ns_vert_potential (pb.ns_surf_file, ray_cache);   // aligned: phi on NS triangulated vertices
+      pb.write_ns_vert_potential (pb.ns_surf_file, ray_cache);   // on the NanoShaper triangulation
     else
-      pb.write_potential_on_surface (ray_cache);                 // legacy: phi on FEM-mesh surface
+      pb.write_potential_on_surface (ray_cache);                 // at the surface crossings of the mesh edges
     TOC ("Write potential on the surface");
   }
 
