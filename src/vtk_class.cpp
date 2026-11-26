@@ -155,7 +155,7 @@ void VTKWriter::preparingData_local (const distributed_vector& field,
   nelems = 0;
   nnodes = 0;
 
-  // local index of each owned node, -1 = not added yet
+  // position of each node in f_loc, by global index; -1 = not added yet
   std::vector<int> global_to_local (tmsh.num_owned_nodes(), -1);
 
   for (auto quadrant = tmsh.begin_quadrant_sweep();
@@ -249,7 +249,7 @@ VTKWriter::initializeFile()
   }
 
   file << "<?xml version=\"1.0\"?>\n";
-  // version 1.0 + header_type UInt64: 64-bit block headers (see serializeDataWithHeader)
+  // header_type UInt64 (serializeDataWithHeader) needs version 1.0
   file << "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n";
   file << "<UnstructuredGrid>\n";
 }
@@ -280,8 +280,7 @@ template <typename T>
 ByteArray serializeDataWithHeader (const std::vector<T>& data)
 {
   ByteArray rawData;
-  // Block header = block size in bytes, as UInt64 (matches header_type="UInt64" in <VTKFile>).
-  // A 32-bit header overflows for any single array larger than 2 GiB.
+  // Block header: the block size in bytes, as UInt64 (header_type in <VTKFile>).
   uint64_t blockSize = static_cast<uint64_t> (data.size()) * sizeof (T);
   rawData.reserve (sizeof (uint64_t) + blockSize);
   const char* headerBytes = reinterpret_cast<const char*> (&blockSize);
@@ -329,7 +328,7 @@ void VTKWriter::writeOffsets()
   std::vector<int> offsets (nelems);
   int nodesPerCell = 8;
 
-  // Cell offsets are written as Int32 (as declared in the .pvtu): fail loudly instead of wrapping.
+  // The offsets are Int32, as declared here and in the .pvtu.
   if (static_cast<int64_t> (nelems) * nodesPerCell > INT32_MAX)
     throw std::runtime_error ("VTKWriter: too many cells on rank " + std::to_string (rank) +
                               " for Int32 cell offsets (" + std::to_string (nelems) + ")");
