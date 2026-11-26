@@ -595,7 +595,6 @@ poisson_boltzmann::create_mesh ()
     }
 
     outlevel = ratio_l_b;
-    ////////////////////////////////////////
 
 
     if (rank == 0) {
@@ -743,11 +742,9 @@ poisson_boltzmann::create_mesh ()
     else
       scale = (num_trees[0]* (1<<unilevel))/ (len);
 
-    //////////////////////////////
     num_trees[1] = num_trees[0];
     num_trees[2] = num_trees[0];
 
-    /////////////////////////////
     if (rank == 0) {
       std::cout << "x: " << l_cr[0] << ", " << r_cr[0] << std::endl;
       std::cout << "y: " << l_cr[1] << ", " << r_cr[1] << std::endl;
@@ -2323,7 +2320,6 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
   double eps_in = 4.0*pi*e_0*e_in*kb*T*Angs/ (e*e); //adim e_in
   double eps_out = 4.0*pi*e_0*e_out*kb*T*Angs/ (e*e); //adim e_out
 
-  /////////////////////////////////////////////////////////
   //reactions
   double C_0 = 1.0e3*N_av*ionic_strength; //Bulk concentration of monovalent species
   double k2 = 2.0*C_0*Angs*Angs*e*e/ (e_0*e_out*kb*T);
@@ -2503,10 +2499,8 @@ poisson_boltzmann::create_density_map (ray_cache_t & ray_cache)
   MPI_Comm_size (mpicomm, &size);
   MPI_Comm_rank (mpicomm, &rank);
 
-  // ------------------------------------------------------------
   // Early exit: if rho_fixed is already initialized, skip the whole procedure.
   // The density map must be created only once.
-  // ------------------------------------------------------------
   if (this->rho_fixed) {
     if (rank == 0)
       std::cout << "[INFO] Density map already initialized. Skipping.\n";
@@ -2514,9 +2508,7 @@ poisson_boltzmann::create_density_map (ray_cache_t & ray_cache)
     return;
   }
 
-  // ------------------------------------------------------------
   // Allocate and initialize nodal density vector (rho)
-  // ------------------------------------------------------------
   // Ghost entries from new_node_vector; the exchange sets them to zero
   // before the charges are accumulated below.
   this->rho_fixed = new_node_vector ();
@@ -2527,46 +2519,32 @@ poisson_boltzmann::create_density_map (ray_cache_t & ray_cache)
 
   const int rho_non_local = this->rho_fixed->non_local_size ();
 
-  // ------------------------------------------------------------
   // Vector of ones at nodes
-  // ------------------------------------------------------------
   this->ones = new_node_vector ();
   this->ones->get_owned_data().assign (tmsh.num_owned_nodes(), 1.0);
 
-  // ------------------------------------------------------------
   // Per-cell constant field used for computing patch volumes
-  // ------------------------------------------------------------
   this->const_ones.assign (tmsh.num_local_quadrants(), 1.0);
 
-  // ------------------------------------------------------------
   // vol_patch will store the nodal patch volumes obtained via BIM
-  // ------------------------------------------------------------
   std::unique_ptr<distributed_vector> vol_patch =
     std::make_unique<distributed_vector> (tmsh.num_owned_nodes(), mpicomm);
 
-  // ------------------------------------------------------------
   // Update ghost values if running in parallel
-  // ------------------------------------------------------------
   if (size > 1)
     ones->assemble (replace_op);
 
-  // ------------------------------------------------------------
   // Compute patch volumes by integrating the constant field = 1
-  // ------------------------------------------------------------
   bim3a_rhs (tmsh, const_ones, *ones, *vol_patch);
 
   if (size > 1)
     vol_patch->assemble();
 
-  // ------------------------------------------------------------
   // Locate the atom positions inside the adaptive mesh
-  // ------------------------------------------------------------
   search_points();
 
-  // ------------------------------------------------------------
   // Distribute the atomic charges to the surrounding nodes
   // using a linear volumetric approximation.
-  // ------------------------------------------------------------
   for (auto it = lookup_table.begin(); it != lookup_table.end(); ++it) {
 
     // Compute cell volume (Cartesian and axis-aligned)
@@ -2605,12 +2583,10 @@ poisson_boltzmann::create_density_map (ray_cache_t & ray_cache)
   // Release temporary vector
   vol_patch.reset();
 
-  // ------------------------------------------------------------
   // Sync ghost nodes of rho_fixed in parallel runs: the ghost contributions
   // are summed into their owners, then sent back to the ghosts. If a charge
   // touched a node outside the known ghost entries (the map grew), rebuild
   // them with the full bim3a_solution_with_ghosts so nothing is lost.
-  // ------------------------------------------------------------
   if (size > 1) {
     if (rho_fixed->non_local_size () == rho_non_local)
       rho_fixed->assemble ();
@@ -2626,9 +2602,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
   MPI_Comm_size (mpicomm, &size);
   MPI_Comm_rank (mpicomm, &rank);
 
-  // ------------------------------------------------------------
   // 1) CHECK / BUILD REQUIRED DATA STRUCTURES
-  // ------------------------------------------------------------
 
   // If the density map has not been created yet,
   // the system matrix cannot be assembled. Build it first.
@@ -2647,9 +2621,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 
   rhs = std::make_unique<distributed_vector> (tmsh.num_owned_nodes(), mpicomm);
 
-  // ------------------------------------------------------------
   // 2) ASSEMBLE THE LINEAR SYSTEM (RHS + STIFFNESS MATRIX)
-  // ------------------------------------------------------------
 
   // Assemble RHS using previously computed fixed charge density
   bim3a_rhs (tmsh, const_ones, *rho_fixed, *rhs);
@@ -2672,9 +2644,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
   ones.reset();
   std::vector<double>().swap (marker);
 
-  // ------------------------------------------------------------
   // 3) APPLY BOUNDARY CONDITIONS
-  // ------------------------------------------------------------
   // Build Dirichlet boundary list
   dirichlet_bcs3 bcs;
 
@@ -2714,9 +2684,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
     bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
   }
 
-  // ------------------------------------------------------------
   // 4) PARALLEL ASSEMBLY (MPI)
-  // ------------------------------------------------------------
 
   if (size > 1) {
     A->assemble();
@@ -2724,7 +2692,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
   }
 }
 
-// ============================================================
+// ------------------------------------------------------------
 //  Newton assembly: build J(phi) and RHS for ONE Newton step
 //  Nonlinear PBE:  -div(eps grad phi) + C * g(phi) = rho_fixed
 //    where C = reaction_nodes (== 0 inside the molecule) and g is the
@@ -2736,7 +2704,7 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 //        = rho_load + M[ C*(phi*g'(phi) - g(phi)) ]
 //  NOTE: does NOT free rho_fixed / reaction_nodes / ones / const_ones,
 //        because the Newton loop reuses them every iteration.
-// ============================================================
+// ------------------------------------------------------------
 void
 poisson_boltzmann::assemble_newton_system (ray_cache_t & ray_cache,
                                            distributed_vector & phi_cur)
@@ -2875,7 +2843,7 @@ poisson_boltzmann::assemble_newton_system (ray_cache_t & ray_cache,
   }
 }
 
-// ============================================================
+// ------------------------------------------------------------
 //  Newton driver for the nonlinear PBE
 //
 //    -div(eps grad phi) + C g(phi) = rho_fixed ,   C = reaction_nodes
@@ -2919,7 +2887,7 @@ poisson_boltzmann::assemble_newton_system (ray_cache_t & ray_cache,
 //  surface, which otherwise costs one Newton iteration per unit of |phi|
 //  (the step on sinh is -+1 for large |phi|). Applied ONCE, at iteration 0
 //  only; it is just a better initial guess for iteration 1.
-// ============================================================
+// ------------------------------------------------------------
 void
 poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
 {
@@ -3399,8 +3367,6 @@ poisson_boltzmann::mumps_compute_electric_potential (ray_cache_t & ray_cache)
   if (size > 1)
     phi->assemble (replace_op);
 
-  ///////
-
   mumps_solver.cleanup ();
 }
 
@@ -3708,8 +3674,6 @@ poisson_boltzmann::write_potential_on_atoms_fast ()
   }
 }
 
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////
 
 std::array<double,12>
 poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quadrant,
@@ -4115,7 +4079,7 @@ poisson_boltzmann::getTriangles (int cubeindex,
   return ntriang;
 }
 
-// ============================================================
+// ------------------------------------------------------------
 //  Electrostatic energy and per-atom potential/field decomposition
 //
 //  Boundary-integral representation on the molecular surface, from phi and
@@ -4133,7 +4097,7 @@ poisson_boltzmann::getTriangles (int cubeindex,
 //      max(P,F,E). Without salt the ionic term vanishes: level 2 -> 1.
 //  pot_field.dat is written only if max(P,F) > 0; otherwise only the charged
 //  atoms enter the loops.
-// ============================================================
+// ------------------------------------------------------------
 void
 poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
 {
@@ -4549,7 +4513,7 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
   std::cout << "Atom potentials and fields written to 'pot_field.dat'\n";
 }
 
-// ============================================================
+// ------------------------------------------------------------
 //  Nonlinear excess ionic free energy (1:1 salt, sinh or steric model)
 //
 //  For the nonlinear PBE the surface-integral partition computed by
@@ -4572,7 +4536,7 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
 //  as the Newton reaction term, so energy and residual are consistent.
 //  Requires reaction_nodes / ones / phi still allocated (true after
 //  newton_solve; assemple_system_matrix would free them).
-// ============================================================
+// ------------------------------------------------------------
 void
 poisson_boltzmann::energy_excess_nonlinear (ray_cache_t & ray_cache)
 {
@@ -4743,7 +4707,7 @@ poisson_boltzmann::energy_excess_nonlinear (ray_cache_t & ray_cache)
   }
 }
 
-// ============================================================
+// ------------------------------------------------------------
 //  Forces by the stress tensor (calc_forces = 1)
 //
 //  The surface of body A is the Manhattan surface between the nodes owned
@@ -4779,7 +4743,7 @@ poisson_boltzmann::energy_excess_nonlinear (ray_cache_t & ray_cache)
 //      run stops.
 //  Bodies in contact (their wall crosses the solute) are merged first into
 //  one body with one surface around all of them.
-// ============================================================
+// ------------------------------------------------------------
 int
 poisson_boltzmann::compute_forces ()
 {
