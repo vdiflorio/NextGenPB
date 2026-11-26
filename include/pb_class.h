@@ -45,45 +45,31 @@ const double p4esttol = 1 / std::pow (2, P8EST_QMAXLEVEL);
 #include "wrapper_search.h"
 
 
-// Problem parameters
-constexpr double e_0 = 8.85418781762e-12; //Dielectric void const [F/m]
-constexpr double kb = 1.380649e-23; //Boltzmann constant [J/K]
-constexpr double e = 1.602176634e-19; //Charge of an electron [C]
-constexpr double N_av = 6.022e23; //Avogadro Number [mol^-1]
-constexpr double Angs = 1e-10; //Angstrom [m]
+// Physical constants (SI)
+constexpr double e_0 = 8.85418781762e-12; // vacuum permittivity [F/m]
+constexpr double kb = 1.380649e-23; // Boltzmann constant [J/K]
+constexpr double e = 1.602176634e-19; // elementary charge [C]
+constexpr double N_av = 6.022e23; // Avogadro constant [1/mol]
+constexpr double Angs = 1e-10; // AA [m]
 constexpr double pi = 3.14159265358979323846;
 
 
-// Mobile-ion model for the nonlinear PBE (1:1 salt, potential u in kT/e).
-// The ionic charge density in the solvent is  rho_ion = -eps_out k^2 g(u),
-// i.e. the Newton residual/Jacobian use C*g(u) and C*g'(u), C = reaction_nodes.
-//
-//   nu == 0 : ideal Boltzmann ions        g = sinh u
-//   nu  > 0 : Size modified lattice gas (finite ion size a):
-//               D(u) = 1 + nu (cosh u - 1),   nu = 2 a^3 n_b  (bulk packing fraction)
-//               g = sinh u / D,   g' = ((1 - nu) cosh u + nu) / D^2
-//             for nu < 1, g is bounded (|g| -> 1/nu) and 0 < g' <= cosh u with
-//             g' -> 0 at large |u|: counterions saturate at the close-packing
-//             density 1/a^3 instead of growing as exp(|u|).
-//
-// Free energy (per 2 n_b kT, i.e. per C/(4 pi) in code units):
-//   osm(u)   = (P - P0) / (2 n_b kT)      osmotic pressure excess
-//            = cosh u - 1                 (ideal)
-//            = log(D(u)) / nu             (steric; -> cosh u - 1 as nu -> 0)
-//   f_exc(u) = -1/2 rho_s phi / (2 n_b kT) - osm(u) = u/2 g(u) - osm(u)
-//            excess ionic free energy density; it cancels to O(u^4) in the
-//            linear limit:
-//              f_exc = (1 - 3 nu) u^4/24 + (1 - 15 nu + 30 nu^2) u^6/360
-//                    + (1 - 63 nu + 420 nu^2 - 630 nu^3) u^8/13440 + O(u^10)
-//            The closed form loses ~12 eps/u^2 in relative precision (it is the
-//            difference of two O(u^2) terms, each accurate to eps once cosh u - 1
-//            is evaluated as 2 sinh^2(u/2)); the series truncates at ~u^10/1e6.
-//            They break even at |u| ~ 0.05, where the series takes over.
-//            f_exc >= 0 only for nu = 0; for nu > 0 it goes like -u/(2 nu) at large |u|.
+// Mobile ions of a 1:1 salt, u = e phi / kT. The ionic charge density is
+// rho_ion = -eps_out k^2 g(u); the Newton system uses C g(u) and C g'(u),
+// C = reaction_nodes.
+//   nu = 0: ideal ions, g = sinh u
+//   nu > 0: lattice gas with ion size a, nu = 2 a^3 n_b (bulk packing fraction),
+//           D = 1 + nu (cosh u - 1), g = sinh u / D,
+//           g' = ((1 - nu) cosh u + nu) / D^2; counterions saturate at 1/a^3.
+// Energy densities, per 2 n_b kT:
+//   osm   = (P - P0) / (2 n_b kT) = cosh u - 1 (ideal), log(D) / nu (steric)
+//   f_exc = u g / 2 - osm, the excess ionic free energy, O(u^4) at small u.
+//           Below |u| = 0.05 it comes from its series: the closed form loses
+//           ~12 eps/u^2 to cancellation there.
 struct ion_model_t {
   double nu = 0.0;
 
-  // cosh u - 1 without cancellation (cosh(u) - 1.0 has absolute error ~eps).
+  // cosh u - 1 without cancellation
   static double
   coshm1 (double u)
   {
@@ -131,54 +117,37 @@ struct ion_model_t {
 };
 
 // ------------------------------------------------------------
-//  Size-modified model with non-uniform sizes, 1:1 salt: cation volume v_p,
-//  anion volume v_m and solvent volume v_w all different (Chu 2007,
-//  Li 2009b, Zhou 2011; manuscript eqs. smpb_density, s_equation).
-//  Same conventions as ion_model_t: u = e phi / kT, rho_ion = -2 e n_b g(u).
+//  Size-modified model with different cation, anion and solvent volumes
+//  v_p, v_m, v_w (1:1 salt; Chu 2007, Li 2009, Zhou 2011). Same conventions
+//  as ion_model_t.
 //
-//  Unknown at each node: s = log(theta_w / theta_w^b). The ion densities are
-//      n_p = n_b e^{x_p},  x_p = -u + r_p s,      n_m = n_b e^{x_m},  x_m = u + r_m s,
-//  with r_p = v_p / v_w, r_m = v_m / v_w, and eq. s_equation reads
-//      F(s) = thb e^s + vf_p e^{x_p} + vf_m e^{x_m} = 1,
-//  thb = theta_w^b = 1 - vf_p - vf_m,  vf_p = v_p n_b,  vf_m = v_m n_b.
-//  Newton is applied to G(s) = log F(s), which has the same root: a log of a
-//  sum of exponentials of s is convex and increasing, so Newton converges
-//  from any start in a few steps, with no bisection (Newton on theta_w can
-//  step to theta_w < 0, and Newton on F is slow at large |u|).
-//  Start: s0 = min(sigma u, asymptotes): sigma u is the first-order root
-//  (manuscript eq. ds_lin), (u - log vf_p) / r_p and (-u - log vf_m) / r_m are
-//  the points where the cation or the anion alone fills the volume; the root
-//  lies left of both.
-//  Stop when |ds| <= 1e-8 |s| (|u| <= 1) or 1e-8 max(1,|s|) (|u| > 1):
-//  convergence is quadratic, so the remaining error is ~ds^2, i.e. round-off.
+//  The unknown at each node is s = log(theta_w / theta_w^b), theta_w the
+//  free volume fraction. With r = v / v_w, vf = v n_b, x_p = -u + r_p s and
+//  x_m = u + r_m s:
+//      n_p = n_b e^{x_p},  n_m = n_b e^{x_m},
+//      F(s) = thb e^s + vf_p e^{x_p} + vf_m e^{x_m} = 1,  thb = 1 - vf_p - vf_m.
+//  Newton on G = log F, convex and increasing in s, converges from any start.
+//  It starts from the smallest of sigma u (the root at first order in u) and
+//  the two points where one ion species alone fills the volume.
 //
-//  Quantities:
-//    g     = (n_m - n_p) / (2 n_b) = (expm1(x_m) - expm1(x_p)) / 2
+//    g     = (n_m - n_p) / (2 n_b)
 //    g'    = [v_w theta (n_p + n_m) + n_p n_m (v_p + v_m)^2]
-//            / [2 n_b (v_w theta + v_p^2 n_p + v_m^2 n_m)]
-//            (eq. c_models rewritten with the Lagrange identity: all terms
-//            >= 0, no cancellation when the counterions saturate, g' -> 0)
-//    osm   = (P - P0) / (2 n_b kT)
-//          = [osm_term(x_p) + osm_term(x_m)] / 2 + thb / (2 n_b v_w) osm_term(s)
-//    f_exc = u g / 2 - osm
-//          = [exc_term(x_p) + exc_term(x_m)] / 2 + thb / (2 n_b v_w) exc_term(s)
-//  osm_term(x) = e^x - 1 - x and exc_term(x) = (x/2 - 1) e^x + 1 + x/2 come
-//  from eqs. smpb_pressure and G_exc_smpb rewritten with the definition of
-//  theta_w and electroneutrality: the solvent enters as one more species of
-//  bulk density thb / v_w with x = s. Each term is O(u^2) (osm) or O(u^3)
-//  (f_exc), so the large cancellations of the direct formulas are gone; the
-//  one left inside osm_term and exc_term is handled by their Taylor series.
-//  For v_p = v_m = v_w this is the model of ion_model_t (which is what the
-//  solver uses in that case); for v_p = v_m = 0 it is the ideal (sinh) model.
+//            / [2 n_b (v_w theta + v_p^2 n_p + v_m^2 n_m)]     (no cancellation)
+//    osm   = [osm_term(x_p) + osm_term(x_m)] / 2 + w_s osm_term(s)
+//    f_exc = [exc_term(x_p) + exc_term(x_m)] / 2 + w_s exc_term(s)
+//  In osm and f_exc the solvent is one more species, of bulk density
+//  thb / v_w and exponent s: each term is O(u^2) in osm and O(u^3) in f_exc,
+//  so the cancellations of the direct formulas do not occur.
+//  v_p = v_m = v_w gives ion_model_t, v_p = v_m = 0 the ideal model.
 // ------------------------------------------------------------
 struct ion_model_nonuniform_t {
   static constexpr int max_iter = 50;
 
   // input
-  double n_b = 0.0;      // bulk density of each ion [1/A^3]
-  double v_p = 0.0;      // cation volume [A^3], 0 = point-like
-  double v_m = 0.0;      // anion volume [A^3], 0 = point-like
-  double v_w = 0.0;      // solvent volume [A^3]
+  double n_b = 0.0;      // bulk density of each ion [1/AA^3]
+  double v_p = 0.0;      // cation volume [AA^3], 0 = point-like
+  double v_m = 0.0;      // anion volume [AA^3], 0 = point-like
+  double v_w = 0.0;      // solvent volume [AA^3]
 
   // derived in init ()
   double vf_p = 0.0, vf_m = 0.0;          // bulk volume fractions v_p n_b, v_m n_b
@@ -219,7 +188,7 @@ struct ion_model_nonuniform_t {
     return (0.5 * x - 1.0) * std::expm1 (x) + x;
   }
 
-  // Bulk density n_b [1/A^3] and volumes [A^3]; false if the bulk has no
+  // Bulk density n_b [1/AA^3] and volumes [AA^3]; false if the bulk has no
   // free volume left (theta_w^b <= 0) or the input is not valid.
   bool
   init (double nb, double vp, double vm, double vw)
@@ -242,7 +211,7 @@ struct ion_model_nonuniform_t {
     return true;
   }
 
-  // g'(0) = kappa_eff^2 / kappa^2 (manuscript eq. keff_sym), diagnostics only.
+  // g'(0) = kappa_eff^2 / kappa^2, for the log
   double
   dg0 () const
   {
@@ -251,14 +220,11 @@ struct ion_model_nonuniform_t {
            / ((v_w * thb + n_b * (v_p * v_p + v_m * v_m)) * 2.0 * n_b);
   }
 
-  // Root s(u) of G; returns the number of iterations, or -1 if Newton did
-  // not converge in max_iter (s is then the last iterate).
+  // Root s(u) of G: the number of iterations, or -1 without convergence in
+  // max_iter (s is then the last iterate).
   //   |u| <= 1: G = log1p(thb expm1(s) + vf_p expm1(x_p) + vf_m expm1(x_m)),
-  //             i.e. log F with thb + vf_p + vf_m = 1 used exactly: accurate
-  //             to relative round-off in s as u -> 0 (s = O(u), O(u^2) for
-  //             v_p = v_m). All exponents are O(1) there: no overflow.
-  //   |u| > 1 : G = log-sum-exp of log thb + s, log vf_p + x_p, log vf_m + x_m,
-  //             safe from overflow, accurate to absolute round-off in s.
+  //             accurate to relative round-off in s as u -> 0;
+  //   |u| > 1 : G by log-sum-exp, safe from overflow.
   int
   solve_s (double u, double &s) const
   {
@@ -296,9 +262,9 @@ struct ion_model_nonuniform_t {
       }
       const double ds = -G / dG;
       s += ds;
-      // Quadratic convergence: after a step ds the error is ~ds^2.
-      // Relative to |s| near u = 0 (floor 1e-16 |u| where s crosses zero),
-      // relative to max(1, |s|) elsewhere.
+      // Quadratic convergence: the error after a step ds is ~ds^2. The test
+      // is relative to |s| near u = 0 (floor 1e-16 |u|), to max(1, |s|)
+      // elsewhere.
       const double scale = small ? std::max (std::fabs (s), 1.0e-8 * std::fabs (u))
                                  : std::max (1.0, std::fabs (s));
       if (std::fabs (ds) <= 1.0e-8 * scale)
@@ -346,12 +312,8 @@ struct ion_model_nonuniform_t {
 
 // ------------------------------------------------------------
 //  Stern layer (ion-free shell): union of the spheres |x - r_i| < R_i + s,
-//  the APBS (ion radius) / Amber pbsa (iprob) convention.
-//
-//  Uniform cell list with cell side L = max(R_i) + s: a sphere that contains
-//  x has its centre in the cell of x or in one of the 26 neighbours, so a
-//  query visits a few tens of atoms whatever the size of the molecule, and
-//  returns at the first sphere that contains x.
+//  as the ion radius of APBS and iprob of Amber pbsa. Cell list of side
+//  L = max(R_i) + s: a query visits the cell of x and its 26 neighbours.
 // ------------------------------------------------------------
 struct stern_grid_t {
   double L = 1.0;
@@ -380,12 +342,11 @@ struct stern_grid_t {
 };
 
 // ------------------------------------------------------------
-//  Integration surface of the forces (calc_forces): union of the spheres
-//  |x - r_i| < R_i + d, with the cell list of stern_grid_t. A query returns
-//  the owner of x, i.e. the body of the atom whose surface is the closest
-//  (smallest |x - r_i| - R_i, ties to the lowest atom index), or -1 if x is
-//  outside every sphere. Using the distance to the surface and not to the
-//  centre keeps the wall between two bodies in the solvent gap (as in MaZe).
+//  Integration surface of the forces: union of the spheres |x - r_i| < R_i + d,
+//  cell list as in stern_grid_t. owner() returns the body of the atom with
+//  the closest surface (smallest |x - r_i| - R_i, ties to the lowest index),
+//  or -1 outside every sphere, so the wall between two bodies lies in the
+//  solvent gap.
 // ------------------------------------------------------------
 struct force_grid_t {
   struct atom_t {
@@ -448,27 +409,25 @@ struct
   // Center of the system
   double cc[3];
 
-  //Cubic mesh:
-  double ll[3]; //min value between all the coordinates
-  double rr[3]; //max value between all the coordinates
+  // Domain box (min and max corners)
+  double ll[3];
+  double rr[3];
 
-  //Stretched mesh:
-  double l_c[3]; //min x, y, z value
-  double r_c[3]; //max x, y, z value
-  double l_cr[3]; //refined box min x, y, z value
-  double r_cr[3]; //refined box max x, y, z value
-  double l_box[3]; //refined box min x, y, z value focusing
-  double r_box[3]; //refined box max x, y, z value focusing
+  double l_c[3]; // atom box, enlarged by the largest radius and 2 probe radii
+  double r_c[3];
+  double l_cr[3]; // refined box
+  double r_cr[3];
+  double l_box[3]; // focusing box
+  double r_box[3];
   double pot_bc = 0.0;
-  //number of trees
   p4est_topidx_t num_trees[3];
   double len;
 
-  //Focusing mesh:
+  // Focusing mesh
   double cc_focusing[3];
   int n_grid;
 
-  //mesh:
+  // Mesh
   int maxlevel;
   int minlevel;
   int unilevel;
@@ -484,22 +443,22 @@ struct
   double perfil1, perfil2;
   int loc_ref = 0;
   int aligned = 0;
-  //model:
+
+  // Model
   int linearized;
   int bc;
-  double e_in, e_out, ionic_strength; //[M]
-  double ion_size;        // [Angstrom] finite ion size a; 0 -> ideal (sinh) ions
-  ion_model_t ion_model;  // nu = 2 a^3 n_b, set right after reading the options
-  // Second input form: ion_size_pos, ion_size_neg, solvent_size, cube sides
-  // (diameters) [Angstrom], volumes = their cubes. a+ = a- = a_w goes to
-  // ion_model with ion_size = a, a+ = a- = 0 to the ideal model; any other
-  // choice is non-uniform and uses ion_model_nu.
-  bool per_species_sizes = false;  // the three keys are in the options file
+  double e_in, e_out, ionic_strength; // ionic strength [M]
+  double ion_size;        // ion size a [AA], 0 = ideal ions
+  ion_model_t ion_model;  // nu = 2 a^3 n_b
+  // Per-species sizes (ion_size_pos, ion_size_neg, solvent_size), cube sides
+  // [AA]. a+ = a- = a_w uses ion_model with ion_size = a, a+ = a- = 0 the
+  // ideal model, any other choice ion_model_nu.
+  bool per_species_sizes = false;  // the three keys are given
   double ion_size_pos = 0.0, ion_size_neg = 0.0, solvent_size = 0.0;
   bool nonuniform = false;
   ion_model_nonuniform_t ion_model_nu;  // set in parse_options if nonuniform
-  // Nodes where ion_model_nu did not find the root of the free-volume
-  // equation in the last Newton assembly (all ranks), and their max |u|.
+  // Nodes where ion_model_nu found no root in the last Newton assembly (all
+  // ranks), and their max |u|
   long ion_fail_nodes = 0;
   double ion_fail_umax = 0.0;
   double T;
@@ -513,41 +472,37 @@ struct
   int calc_potential_term;
   int calc_field_term;
 
-  // Forces by the stress tensor on the surface R_i + force_offset of each
-  // body. A body is the set of atoms with the same chain in the input file
-  // (one body if there are no chains). The chains and the radii are kept in
-  // memory only if calc_forces = 1.
+  // Forces (stress tensor) on the surface R_i + force_offset around each
+  // body; a body is a chain of the input file, one body without chains.
+  // Chains and radii are kept only if calc_forces = 1.
   int calc_forces = 0;
-  double force_offset = 0.0;            // [Angstrom], 0 = stern_layer + sqrt(3) h
+  double force_offset = 0.0;            // [AA], 0 = stern_layer + sqrt(3) h
   std::vector<int> body_atoms;          // body of each atom
   std::vector<std::string> body_names;  // chain of each body
 
-
-
-  //surface:
+  // Surface
   NS::surface_type surf_type;
   int surf_type_num = 0;
   double surf_param;
-  double prb_radius = 1.4; //typical prob radious;
+  double prb_radius = 1.4; // probe radius for the atom box [AA]
   int stern_layer_surf;
   double stern_layer;
   unsigned num_threads;
-  // NanoShaper internal-cavity detection/filling. When cavity_filling=1, enclosed
-  // voids with volume <= cavity_vol_thresh [A^3] are treated as solute interior
-  // (eps_in, no mobile ions) via the cavity-filled vertex_colors. Default off.
+  // cavity_filling = 1: enclosed voids up to cavity_vol_thresh [AA^3] are
+  // solute (eps_in, no ions)
   int cavity_filling = 0;
   double cavity_vol_thresh = 11.4;
-  // NanoShaper coupling: 0 = aligned (PBAlignedSurfaceData, default),
-  // 1 = legacy (castAxisOrientedRay + raysArrayMap). Legacy ignores cavity_filling.
+  // NanoShaper coupling: 0 = aligned (PBAlignedSurfaceData), 1 = legacy
+  // ray casting, which ignores cavity_filling
   int coupling_mode = 0;
 
-  //algorithm:
+  // Algorithm
   std::string linear_solver_name;
   std::string linear_solver_options;
-  int newton_compress;   // 1 (default): after Newton it 0 (== linear solve) map solvent phi with the planar Grahame map of the ion model
-  int newton_verbose;    // 1: per-node Newton diagnostics in the log; 0 (default): one line per iteration
-  int newton_warm_start; // 1 (default): LIS starts each Newton solve from phi_k; 0: from 0
-  int newton_inexact;    // 1 (default): inexact Newton, adaptive LIS tolerance (Eisenstat-Walker choice 2), bc_type <= 1 only; 0: fixed -tol
+  int newton_compress;   // 1: Grahame map of the solvent phi after Newton iteration 0
+  int newton_verbose;    // 1: per-iteration details in the Newton log
+  int newton_warm_start; // 1: each LIS solve starts from phi_k, 0: from 0
+  int newton_inexact;    // 1: Eisenstat-Walker LIS tolerance (bc_type <= 1), 0: fixed -tol
 
   MPI_Comm mpicomm;
   tmesh_3d tmsh;
@@ -560,7 +515,7 @@ struct
 
   std::string pqr_atoms;
 
-  //post_processing
+  // Post-processing
   int atoms_write;
   int surf_potential = 0;
   std::string ns_surf_file = "triangulatedSurf.off";
@@ -570,7 +525,7 @@ struct
   std::string map_type;
   int potential_map;
   int eps_map;
-  int dataset_write;    // 1 = export AI/ML vertex dataset to CSV
+  int dataset_write;    // 1: vertex dataset to CSV (write_dataset)
   std::map<int, tmesh_3d::quadrant_t> lookup_table;
 
 
@@ -934,39 +889,11 @@ struct
   levelsetfun (double x, double y, double z);
 
   /**
-   * @brief Determines whether a point is inside a molecular surface along a specified direction.
-   *
-   * This function evaluates whether a point defined by coordinates `(x, y, z)` lies
-   * inside, outside, or on the boundary of a molecular surface based on ray intersections
-   * retrieved from a ray cache.
-   *
-   * @param ray_cache A reference to the ray tracing cache that stores intersection
-   *                  data and manages ray operations.
-   * @param x The x-coordinate of the point.
-   * @param y The y-coordinate of the point.
-   * @param z The z-coordinate of the point.
-   * @param dir The direction of the evaluation:
-   *            - `0`: Evaluate in the yz-plane.
-   *            - `1`: Evaluate in the xz-plane.
-   *            - `2`: Evaluate in the xy-plane.
-   *
-   * @return A value indicating the position of the point relative to the molecular surface:
-   *         - `0.0`: The point is outside the surface.
-   *         - `1.0`: The point is inside the surface.
-   *         - `-1.0`: The point requires additional ray tracing or data is unavailable.
-   *
-   * ### Algorithm Details
-   * - Coordinates `(x, y, z)` are reordered based on the specified evaluation direction (`dir`).
-   * - Intersections along the specified direction are retrieved from the ray cache.
-   * - If no intersections are found, or the point lies before the first intersection, it is marked as outside.
-   * - Iteratively evaluates whether the point alternates between inside and outside based on intersection crossings.
-   * - Returns `1.0` if the number of intersections passed is odd (inside) and `0.0` if even (outside).
-   *
-   * ### Notes
-   * - Requires the `ray_cache` to be properly initialized and populated with
-   *   intersection data.
-   * - Assumes that intersections are sorted and stored in the ray cache.
-   * - This function is intended to be used within an MPI-based parallel environment.
+   * 1 if (x, y, z) is inside the molecular surface, 0 if outside.
+   * Aligned coupling: the NanoShaper colour of the vertex at the point.
+   * Legacy coupling: parity of the crossings before the point on the ray
+   * along dir (0 = x, 1 = y, 2 = z); -1 if this rank does not have the ray
+   * yet, and the caller requests it.
    */
   double
   is_in_ns_surf (ray_cache_t & ray_cache, double x, double y, double z, int dir);
@@ -1042,47 +969,13 @@ struct
   refine_only_surface (ray_cache_t & ray_cache);
 
   /**
-   * @brief Initializes and updates markers for quadrants in a forest mesh.
-   *
-   * This function sets up markers for quadrants within a forest mesh to distinguish
-   * whether they are inside, outside, or on the boundary of a molecule. It also
-   * computes dielectric properties and reaction rates for the nodes based on their
-   * location relative to the molecule and optional Stern layer.
-   *
-   * @param ray_cache A reference to a ray tracing cache structure that holds
-   *                  information on required rays and their intersections.
-   *
-   * This function performs the following:
-   * - Initializes the dielectric constants (`epsilon`) for the inside and outside
-   *   regions.
-   * - Computes reaction rates based on ionic strength and other physical parameters.
-   * - Loops over quadrants in the mesh, evaluating the position of nodes relative to
-   *   the molecule and Stern layer (if present).
-   * - Updates markers for quadrants and nodes based on their location:
-   *     - `0.0`: Inside the molecule.
-   *     - `0.5`: On the boundary of the molecule.
-   *     - `1.0`: Outside the molecule.
-   * - Updates reaction and dielectric properties for nodes inside the molecule,
-   *   and the reaction for nodes inside the Stern layer.
-   * - Handles MPI-based parallelism, including barrier synchronization and data
-   *   exchange.
-   * - Ensures rays are calculated and cached for points near molecular boundaries.
-   *
-   * ### Stern Layer Handling
-   * If `stern_layer_surf` is set to `1`, `reaction_nodes` is also set to zero on
-   * the nodes inside the union of the spheres R_i + `stern_layer` (stern_grid_t),
-   * so every solver and post-processing step that uses the nodal reaction
-   * coefficient sees the ion-free shell.
-   *
-   * ### Constants
-   * - Dielectric constants for inside (`eps_in`) and outside (`eps_out`) regions.
-   * - Reaction rate constant based on ionic strength (`k2`).
-   *
-   * ### Notes
-   * - The function assumes that the mesh and ray tracing cache are correctly
-   *   initialized before calling.
-   * - It performs two cycles of refinement for multi-process configurations and
-   *   one cycle for single-process configurations.
+   * Nodal coefficients and quadrant markers from the molecular surface.
+   * epsilon_nodes: eps_in inside the molecule, eps_out outside.
+   * reaction_nodes: eps_out k^2 in the solvent, 0 inside the molecule and,
+   * with stern_layer_surf = 1, inside the spheres R_i + stern_layer.
+   * marker: 0 inside, 0.5 on the surface (border_quad), 1 outside.
+   * Legacy coupling with MPI: a first pass collects the missing rays, the
+   * second one marks.
    */
   void
   create_markers (ray_cache_t & ray_cache);
@@ -1112,14 +1005,9 @@ struct
   create_density_map (ray_cache_t & ray_cache);
 
   /**
-   * @brief New distributed vector on the mesh nodes, ghosts already set up.
-   *
-   * With MPI it is a copy of epsilon_nodes, whose ghost entries were built
-   * once by bim3a_solution_with_ghosts in create_markers: overwrite the owned
-   * values, then v->assemble (op) updates the ghosts with one exchange,
-   * without the sweep over the mesh and the remap. The ghost values of the
-   * copy are those of epsilon_nodes until then. Valid after create_markers
-   * (the mesh does not change afterwards).
+   * New nodal vector with the ghost entries of epsilon_nodes (a copy of it).
+   * Overwrite the owned values, then assemble (op) updates the ghosts with
+   * one exchange, without a sweep over the mesh. Valid after create_markers.
    */
   std::unique_ptr<distributed_vector>
   new_node_vector ();
@@ -1127,8 +1015,8 @@ struct
   void
   mumps_compute_electric_potential (ray_cache_t & ray_cache);
 
-  // Diagnostics of one LIS solve inside Newton. 1-norms, global over the
-  // ranks: the norm of the LIS -conv_cond 2 test.
+  // One LIS solve inside Newton. 1-norms over all ranks, as in the LIS
+  // -conv_cond 2 test.
   struct lis_solve_info {
     double bnorm     = 0.0;  // ||b||_1
     double fnorm     = 0.0;  // ||b - A phi||_1 with phi on entry, = ||F(phi_k)||_1
