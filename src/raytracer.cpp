@@ -310,7 +310,7 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
   if (do_triangulate) {
     double surf_area = 0.0;
     if (ns->triangulate (&surf_area))
-      std::cout << "\nNanoShaper SES area: " << surf_area << " A^2\n";
+      std::cout << "\nNanoShaper SES area: " << surf_area << " AA^2\n";
     else
       std::cerr << "NanoShaper triangulation failed.\n";
   }
@@ -800,7 +800,6 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
       return;
     }
 
-    std::cout << "Sending new ray in x direction for NS!" << std::endl;
     ns->setDirection (ct.dir);
     std::vector<std::pair<double,double*>> ints_norms; // crossing, normal
     ns->castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
@@ -828,7 +827,6 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
       return;
     }
 
-    std::cout << "Sending new ray in y direction for NS!" << std::endl;
     ns->setDirection (ct.dir);
     std::vector<std::pair<double,double*>> ints_norms; // crossing, normal
     ns->castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
@@ -856,7 +854,6 @@ ray_cache_t::compute_ns_inters (crossings_t & ct)
       return;
     }
 
-    std::cout << "Sending new ray in z direction for NS!" << std::endl;
     ns->setDirection (ct.dir);
     std::vector<std::pair<double,double*>> ints_norms; // crossing, normal
     ns->castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);

@@ -217,7 +217,7 @@ main (int argc, char **argv)
   TIC();
 
   if (rank == 0) {
-    std::cout << "\n========== [ Assemble Matricies ] ==========\n";
+    std::cout << "\n========== [ Assembling Matrices ] =========\n";
     std::cout << "Selected BCs          : ";
 
     if (pb.bc == 1)
@@ -246,7 +246,7 @@ main (int argc, char **argv)
 
   if (pb.linearized == 0) {
     if (rank == 0)
-      std::cout << "\n== [ Starting NONLINEAR solution: Newton on "
+      std::cout << "\n== [ Starting nonlinear solution: Newton on "
                 << (pb.nonuniform ? "steric non-uniform" : pb.ion_model.name ()) << " ] ==\n";
 
     pb.newton_solve (ray_cache);
@@ -360,7 +360,7 @@ main (int argc, char **argv)
       if (pb.potential_map == 1 || pb.eps_map == 1)
         vtk.createPvtuFile (fieldNames, baseNames, size);
   } else
-    std::cout << "\n Wrong type of map output! "<<std::endl;
+    std::cout << "\nUnknown map_type = " << pb.map_type << " (use vtu or oct)" << std::endl;
 
   if (rank == 0) {
     std::cout<<std::endl;

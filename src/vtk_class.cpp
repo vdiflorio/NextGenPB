@@ -59,7 +59,7 @@ VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std
     std::ofstream pvtuFile (pvtuFilename);
 
     if (!pvtuFile.is_open()) {
-      throw std::runtime_error ("Error: impossible to create the file " + pvtuFilename);
+      throw std::runtime_error ("Error: cannot create the file " + pvtuFilename);
     }
 
     pvtuFile << "<?xml version=\"1.0\"?>\n";
@@ -88,7 +88,7 @@ VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std
     pvtuFile << "</VTKFile>\n";
 
     pvtuFile.close();
-    std::cout << "File .pvtu create: " << pvtuFilename << std::endl;
+    std::cout << "Wrote PVTU file: " << pvtuFilename << std::endl;
   }
 }
 
@@ -233,7 +233,7 @@ VTKWriter::setFieldName (std::string &fieldname_)
 {
   if (fieldname_.empty()) {
     fieldname = "field";
-    std::cerr << "Warning: fieldname is empty. Setting basename to 'fied'.\n";
+    std::cerr << "Warning: empty field name, using 'field'.\n";
   } else
     fieldname = fieldname_;
 }
@@ -245,7 +245,7 @@ VTKWriter::initializeFile()
   file.open (filename, std::ios::binary | std::ios::trunc);
 
   if (!file.is_open()) {
-    throw std::runtime_error ("Errore: impossibile aprire il file " + std::string (filename));
+    throw std::runtime_error ("Error: cannot open the file " + std::string (filename));
   }
 
   file << "<?xml version=\"1.0\"?>\n";

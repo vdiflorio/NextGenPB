@@ -96,7 +96,7 @@ poisson_boltzmann::create_mesh ()
   if (rank == 0) {
     std::cout << "\n========== [ System Information ] ==========\n";
     std::cout << "  Number of atoms    : " << num_atoms << '\n';
-    std::cout << "  Size protein [AA]   : ";
+    std::cout << "  Size protein [AA]  : ";
     std::cout << "[" << (*minmax_x.second)[0] - (*minmax_x.first)[0] + 2*maxradius << ", "
               << (*minmax_y.second)[1] - (*minmax_y.first)[1] + 2*maxradius << ", "
               << (*minmax_z.second)[2] - (*minmax_z.first)[2] + 2*maxradius << "]\n";
@@ -113,7 +113,7 @@ poisson_boltzmann::create_mesh ()
                 << (nonuniform ? "steric non-uniform (free volume solved at each node)"
                                : ion_model.name ()) << '\n';
       if (per_species_sizes) {
-        std::cout << "  Ion sizes [A]      : a+ = " << ion_size_pos << ", a- = " << ion_size_neg
+        std::cout << "  Ion sizes [AA]     : a+ = " << ion_size_pos << ", a- = " << ion_size_neg
                   << ", solvent = " << solvent_size;
         if (ionic_strength == 0.0)
           std::cout << " (no ions: sizes have no effect)";
@@ -130,7 +130,7 @@ poisson_boltzmann::create_mesh ()
         // For the log only.
         const ion_model_nonuniform_t & m = ion_model_nu;
         const double dg0 = m.dg0 ();
-        std::cout << "  Ion volumes [A^3]  : v+ = " << m.v_p << ", v- = " << m.v_m
+        std::cout << "  Ion volumes [AA^3] : v+ = " << m.v_p << ", v- = " << m.v_m
                   << ", v_w = " << m.v_w << " (v+/v_w = " << m.r_p << ", v-/v_w = "
                   << m.r_m << ")\n";
         std::cout << "  Packing fraction   : " << 1.0 - m.thb
@@ -656,7 +656,6 @@ poisson_boltzmann::create_mesh ()
     maxlevel = 0;
 
     for (int ii = 0; ii<28; ++ii) {
-      std::cout << size << "  " << maxlevel << std::endl;
       size *= 2;
       maxlevel ++;
 
@@ -700,7 +699,6 @@ poisson_boltzmann::create_mesh ()
       std::cout << "y: " << ll[1] << ", " << rr[1] << std::endl;
       std::cout << "z: " << ll[2] << ", " << rr[2] << std::endl;
 
-      std::cout << minlevel <<" "<<maxlevel << "  " << unilevel <<std::endl;
     }
 
     simple_conn_num_vertices = 8;
@@ -1003,7 +1001,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
   if (ionic_strength < 0.0 || ion_size < 0.0) {
     if (rank == 0)
       std::cerr << "ERROR: ionic_strength = " << ionic_strength << " M, ion_size = "
-                << ion_size << " A: both must be >= 0.\n";
+                << ion_size << " AA: both must be >= 0.\n";
     return 1;
   }
 
@@ -1034,7 +1032,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
 
   if (force_offset < 0.0) {
     if (rank == 0)
-      std::cerr << "ERROR: force_offset = " << force_offset << " A must be >= 0 (0 = automatic).\n";
+      std::cerr << "ERROR: force_offset = " << force_offset << " AA must be >= 0 (0 = automatic).\n";
     return 1;
   }
 
@@ -1071,7 +1069,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
     per_species_sizes = given_pos || given_neg || given_w;
 
     if (per_species_sizes) {
-      const char * hint = "       Sizes are cube sides (diameters) in A. Give either ion_size alone"
+      const char * hint = "       Sizes are cube sides (diameters) in AA. Give either ion_size alone"
                           " (one size for cations, anions and solvent)\n"
                           "       or all of ion_size_pos, ion_size_neg (0 = point-like ion) and"
                           " solvent_size (3.1 = water;\n"
@@ -1091,9 +1089,9 @@ poisson_boltzmann::parse_options (int argc, char **argv)
       }
       if (ion_size_pos < 0.0 || ion_size_neg < 0.0 || ! (solvent_size > 0.0)) {
         if (rank == 0)
-          std::cerr << "ERROR: ion_size_pos = " << ion_size_pos << " A, ion_size_neg = "
-                    << ion_size_neg << " A, solvent_size = " << solvent_size
-                    << " A: ion sizes must be >= 0 and solvent_size > 0.\n";
+          std::cerr << "ERROR: ion_size_pos = " << ion_size_pos << " AA, ion_size_neg = "
+                    << ion_size_neg << " AA, solvent_size = " << solvent_size
+                    << " AA: ion sizes must be >= 0 and solvent_size > 0.\n";
         return 1;
       }
 
@@ -1106,8 +1104,8 @@ poisson_boltzmann::parse_options (int argc, char **argv)
       const double packing = n_b * (v_p + v_m);
       if (! (packing < 1.0)) {
         if (rank == 0)
-          std::cerr << "ERROR: ion_size_pos = " << ion_size_pos << " A, ion_size_neg = "
-                    << ion_size_neg << " A at ionic_strength = " << ionic_strength
+          std::cerr << "ERROR: ion_size_pos = " << ion_size_pos << " AA, ion_size_neg = "
+                    << ion_size_neg << " AA at ionic_strength = " << ionic_strength
                     << " M: bulk volume fractions v+ n_b = " << v_p * n_b << ", v- n_b = "
                     << v_m * n_b << ",\n       theta_w^b = 1 - v+ n_b - v- n_b = "
                     << 1.0 - packing << " <= 0: no bulk solvent left, reduce the ion sizes.\n";
@@ -1122,11 +1120,11 @@ poisson_boltzmann::parse_options (int argc, char **argv)
         for (const auto & s : sizes) {
           if (s.second > 15.0)
             std::cerr << "WARNING: " << s.first << " = " << s.second
-                      << " A is above 15 A: sizes are cube sides (diameters) in A,"
-                      << " not volumes in A^3 or lengths in pm.\n";
+                      << " AA is above 15 AA: sizes are cube sides (diameters) in AA,"
+                      << " not volumes in AA^3 or lengths in pm.\n";
           else if (s.second > 0.0 && s.second < 1.0)
             std::cerr << "WARNING: " << s.first << " = " << s.second
-                      << " A is below 1 A: sizes are cube sides (diameters) in A, not nm.\n";
+                      << " AA is below 1 AA: sizes are cube sides (diameters) in AA, not nm.\n";
         }
         if (packing > 0.5)
           std::cerr << "WARNING: bulk packing fraction 1 - theta_w^b = " << packing
@@ -1148,8 +1146,8 @@ poisson_boltzmann::parse_options (int argc, char **argv)
         nonuniform = true;
         if (! ion_model_nu.init (n_b, v_p, v_m, v_w)) {
           if (rank == 0)
-            std::cerr << "ERROR: invalid non-uniform ion model (n_b = " << n_b << " A^-3, v+ = "
-                      << v_p << ", v- = " << v_m << ", v_w = " << v_w << " A^3).\n";
+            std::cerr << "ERROR: invalid non-uniform ion model (n_b = " << n_b << " AA^-3, v+ = "
+                      << v_p << ", v- = " << v_m << ", v_w = " << v_w << " AA^3).\n";
           return 1;
         }
       }
@@ -1164,7 +1162,7 @@ poisson_boltzmann::parse_options (int argc, char **argv)
     ion_model.nu = 2.0 * ion_size * ion_size * ion_size * n_b;
     if (ion_model.nu >= 1.0) {
       if (rank == 0)
-        std::cerr << "ERROR: ion_size = " << ion_size << " A at ionic_strength = "
+        std::cerr << "ERROR: ion_size = " << ion_size << " AA at ionic_strength = "
                   << ionic_strength << " M gives packing fraction nu = 2 a^3 n_b = "
                   << ion_model.nu << " >= 1: no bulk solvent left, reduce ion_size.\n";
       return 1;
@@ -2462,7 +2460,7 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
 
     if (rank == 0)
       std::cout << "  Stern layer: ion-free spheres R_i + " << stern_layer
-                << " A, " << glob << " solvent nodes without ions\n";
+                << " AA, " << glob << " solvent nodes without ions\n";
   }
 }
 
@@ -2963,7 +2961,7 @@ poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
                   << ion_fail_nodes << " nodes, max|psi| = " << std::setprecision (17)
                   << ion_fail_umax << std::setprecision (6) << "; a+ = " << ion_size_pos
                   << ", a- = " << ion_size_neg << ", a_w = " << solvent_size
-                  << " A) at iter " << it << std::endl;
+                  << " AA) at iter " << it << std::endl;
       break;
     }
 
@@ -3176,7 +3174,7 @@ poisson_boltzmann::newton_solve (ray_cache_t & ray_cache)
   }
 
   if (!converged && rank == 0)
-    std::cout << "  [Newton] WARNING: did NOT converge in " << it_done + 1
+    std::cout << "  [Newton] WARNING: did not converge in " << it_done + 1
               << " iterations. The reported potential is the last iterate."
               << std::endl;
 
@@ -4552,12 +4550,12 @@ poisson_boltzmann::energy_excess_nonlinear (ray_cache_t & ray_cache)
     std::cout << std::left << std::setw (label_width) << "  Ion model:";
     if (nonuniform)
       std::cout << "steric non-uniform  (a+ = " << ion_size_pos << ", a- = " << ion_size_neg
-                << ", a_w = " << solvent_size << " A, 1 - theta_w^b = "
+                << ", a_w = " << solvent_size << " AA, 1 - theta_w^b = "
                 << 1.0 - ion_model_nu.thb << ")";
     else {
       std::cout << ion_model.name ();
       if (ion_model.nu > 0.0)
-        std::cout << "  (a = " << ion_size << " A, nu = " << ion_model.nu << ")";
+        std::cout << "  (a = " << ion_size << " AA, nu = " << ion_model.nu << ")";
     }
     std::cout << "\n";
     if (efail > 0)
@@ -4571,7 +4569,7 @@ poisson_boltzmann::energy_excess_nonlinear (ray_cache_t & ray_cache)
               << std::setprecision (precision) << energy_exc << "\n";
     std::cout << std::left << std::setw (label_width) << "  Mobile ion charge [e]:"
               << std::setprecision (precision) << charge_ion << "\n";
-    std::cout << std::left << std::setw (label_width) << "  Ion-excluded volume [A^3]:"
+    std::cout << std::left << std::setw (label_width) << "  Ion-excluded volume [AA^3]:"
               << std::setprecision (precision) << v_excl << "\n";
     std::cout << std::left << std::setw (label_width) << "  Cation excess Gamma+ [ions]:"
               << std::setprecision (precision) << gamma_p << "\n";
@@ -4990,9 +4988,9 @@ poisson_boltzmann::compute_forces ()
   if (rank == 0) {
     constexpr int label_width = 50;
     std::cout << "\n================ [ Forces: surface ] ======================\n";
-    std::cout << std::left << std::setw (label_width) << "  Surface offset d [A]:" << d
+    std::cout << std::left << std::setw (label_width) << "  Surface offset d [AA]:" << d
               << (force_offset > 0.0 ? "" : "  (stern_layer + sqrt(3) h)") << "\n";
-    std::cout << std::left << std::setw (label_width) << "  Finest mesh step h [A]:" << h << "\n";
+    std::cout << std::left << std::setw (label_width) << "  Finest mesh step h [AA]:" << h << "\n";
 
     for (int b = 0; b < nbm; ++b) {
       const double *cg = &x0[3 * b];
@@ -5009,24 +5007,24 @@ poisson_boltzmann::compute_forces ()
       std::cout << "  Body " << b << " (chain '" << chains << "'" << (nc > 1 ? ", merged: in contact" : "")
                 << ", " << na[b] << " atoms, centre [" << cg[0] << ", " << cg[1] << ", " << cg[2] << "])\n";
       std::cout << std::left << std::setw (label_width) << "    Layer quadrants:"
-                << static_cast<long> (nq[b]) << "  (cell size " << hmin[b] << " - " << hmax[b] << " A)\n";
-      std::cout << std::left << std::setw (label_width) << "    Surface area (dual faces) [A^2]:"
+                << static_cast<long> (nq[b]) << "  (cell size " << hmin[b] << " - " << hmax[b] << " AA)\n";
+      std::cout << std::left << std::setw (label_width) << "    Surface area (dual faces) [AA^2]:"
                 << std::setprecision (10) << area[b] << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Sum of n dA (closed: 0) [A^2]:"
+      std::cout << std::left << std::setw (label_width) << "    Sum of n dA (closed: 0) [AA^2]:"
                 << std::setprecision (3) << nsum[3 * b] << "  " << nsum[3 * b + 1] << "  "
                 << nsum[3 * b + 2] << "\n" << std::setprecision (6);
       std::cout << std::left << std::setw (label_width) << "    Layer quadrants not in solvent with ions:"
                 << static_cast<long> (nbad[b]) << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Force, Maxwell [kT/A]:"
+      std::cout << std::left << std::setw (label_width) << "    Force, Maxwell [kT/AA]:"
                 << std::setprecision (8) << fmax[3 * b] << "  " << fmax[3 * b + 1] << "  " << fmax[3 * b + 2] << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Force, Maxwell [kcal/(mol A)]:"
+      std::cout << std::left << std::setw (label_width) << "    Force, Maxwell [kcal/(mol AA)]:"
                 << fmax[3 * b] * kT_kcal << "  " << fmax[3 * b + 1] * kT_kcal << "  " << fmax[3 * b + 2] * kT_kcal << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Force, ions [kT/A]:"
+      std::cout << std::left << std::setw (label_width) << "    Force, ions [kT/AA]:"
                 << fion[3 * b] << "  " << fion[3 * b + 1] << "  " << fion[3 * b + 2] << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Force, total [kT/A]:"
+      std::cout << std::left << std::setw (label_width) << "    Force, total [kT/AA]:"
                 << fmax[3 * b] + fion[3 * b] << "  " << fmax[3 * b + 1] + fion[3 * b + 1] << "  "
                 << fmax[3 * b + 2] + fion[3 * b + 2] << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Force, total [kcal/(mol A)]:"
+      std::cout << std::left << std::setw (label_width) << "    Force, total [kcal/(mol AA)]:"
                 << (fmax[3 * b] + fion[3 * b]) * kT_kcal << "  " << (fmax[3 * b + 1] + fion[3 * b + 1]) * kT_kcal
                 << "  " << (fmax[3 * b + 2] + fion[3 * b + 2]) * kT_kcal << "\n";
       std::cout << std::left << std::setw (label_width) << "    Torque about the centre, Maxwell [kT]:"
@@ -5042,9 +5040,9 @@ poisson_boltzmann::compute_forces ()
 
     // forces.dat: one row per (merged) body.
     std::ofstream out ("forces.dat");
-    out << "# Electrostatic forces by the stress tensor on the surface R_i + d, d = " << d << " A\n"
-        << "# body chains atoms  F_total[kT/A] x y z  F_total[kcal/(mol A)] x y z  F_Maxwell[kT/A] x y z"
-        << "  F_ions[kT/A] x y z  torque_total[kT] x y z  layer_quadrants  |sum n dA|[A^2]\n";
+    out << "# Electrostatic forces by the stress tensor on the surface R_i + d, d = " << d << " AA\n"
+        << "# body chains atoms  F_total[kT/AA] x y z  F_total[kcal/(mol AA)] x y z  F_Maxwell[kT/AA] x y z"
+        << "  F_ions[kT/AA] x y z  torque_total[kT] x y z  layer_quadrants  |sum n dA|[AA^2]\n";
     out << std::setprecision (10);
 
     for (int b = 0; b < nbm; ++b) {
@@ -5450,7 +5448,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
                   << "(crossings without index " << n_noidx
                   << ", vertices claimed by two edges " << n_conflict
                   << ", vertices without crossing " << n_missing << "/" << nv
-                  << ", max |OFF - crossing| " << max_dev << " A); "
+                  << ", max |OFF - crossing| " << max_dev << " AA); "
                   << "falling back to nearest-position matching\n";
         by_index = false;
         std::fill (phi_vert.begin (), phi_vert.end (), 0.0);
@@ -5464,7 +5462,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
           if (nn > 0.0) { sv.nx = c.nx / nn; sv.ny = c.ny / nn; sv.nz = c.nz / nn; }
         }
         std::cout << "write_ns_vert_potential: q_pol/phi associated by vertex index ("
-                  << nv << " vertices, max |OFF - crossing| = " << max_dev << " A)\n";
+                  << nv << " vertices, max |OFF - crossing| = " << max_dev << " AA)\n";
       }
     }
 
