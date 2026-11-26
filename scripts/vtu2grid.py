@@ -42,7 +42,7 @@ import sys
 import numpy as np
 
 R_KCAL = 1.987204259e-3      # gas constant, kcal/(mol K)
-BOHR = 0.529177210903        # A
+BOHR = 0.529177210903        # AA
 CHUNK = 500000
 
 
