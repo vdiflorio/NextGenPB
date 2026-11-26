@@ -132,7 +132,6 @@ ray_cache_t::fill_cache ()
 
     num_req_rays[idir] = rays_vector.size (); //numb of req rays from each proc
     MPI_Barrier (mpicomm);
-    // std::cout << "Sending " << num_req_rays[idir] << " rays requested from rank " << rank << std::endl;
 
     std::vector<unsigned char> local_ser_rays_vec = serialize::write (rays_vector); //vector of char for the rays_vector
     std::vector<unsigned char> global_ser_rays_vec; //vector with all the rays from all proc
@@ -179,12 +178,8 @@ ray_cache_t::fill_cache ()
     if (rank == 0) {
       // Transform the char rays in vector<array<double,2>>
       serialize::read (global_ser_rays_vec, rays_vector);
-      //std::copy (rays_vector.begin (), rays_vector.end (),
-      //std::inserter(rays_list[idir], rays_list[idir].begin ())); //copy the req rays in a set, to avoid repetitions in for loop
 
       // Add the rays to rank 0 map:
-      //for (auto it = rays_list[idir].begin (); it != rays_list[idir].end (); it ++)
-      //crossings_t & ct = (*this)((*it)[0], (*it)[1]);
 
       for (int i = 1; i < size; i++) {
         local_req_rays_map.clear ();
@@ -218,178 +213,8 @@ ray_cache_t::fill_cache ()
       (this->rays)[idir].insert (local_req_rays_map.begin (), local_req_rays_map.end ());
     }
 
-    //MPI_Barrier (mpicomm);
-    // std::cout << "Rays created in rank " << rank << std::endl;
   }
 }
-
-/*
-void
-ray_cache_t::init_analytical_surf (const std::vector<NS::Atom> & atoms, const NS::surface_type & surf_type,
-                                   const double & surf_param, const double & stern_layer, const unsigned & num_threads,
-                                   const std::string* configFile)
-{
-  // NS::NanoShaper ns0 (atoms, surf_type, surf_param, stern_layer, num_threads);
-  // ns = ns0;
-  ns.initConstructor (atoms, surf_type, surf_param, stern_layer, num_threads,configFile);
-
-  ns.setConfig<double> ("Grid_scale", 2.0);
-  ns.setConfig<double> ("Self_Intersections_Grid_Coefficient", 1.5);
-  ns.buildAnalyticalSurface();
-  std::cout << "\n" << std::endl;
-
-  std::vector<unsigned> idx;
-  std::vector<double> coords;
-
-  // right-upper corner
-  ns.getGridSize (idx);
-  ns.getGridPointCoordinates (idx[0]-1, idx[1]-1, idx[2]-1, coords);
-  std::copy (coords.cbegin(), coords.cend(), crossings_t::end);
-
-  // left-bottom corner
-  ns.getGridPointCoordinates (0, 0, 0, coords);
-  std::copy (coords.cbegin(), coords.cend(), crossings_t::start);
-}
-
-
-void
-ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const NS::surface_type & surf_type,
-                                      const double & surf_param, const double & stern_layer, const unsigned & num_threads,
-                                      double* l_cr, double* r_cr, double scale, const std::string* configFile)
-{
-
-  ns.initConstructor (atoms, surf_type, surf_param, stern_layer, num_threads,configFile);
-  // set here a consistent grid scale
-  ns.setConfig<double> ("Grid_scale", scale );
-  ns.setConfig<bool> ("Accurate_Triangulation",true);
-  ns.setConfig<double> ("Self_Intersections_Grid_Coefficient", 1.5);
-
-  ns.setConfig<bool> ("Build_epsilon_maps",true);
-
-  // build the grid in the new mode
-  ns.setConfig<bool> ("PB_grid_mode",true);
-
-  // impose here the min and max of the cube
-  ns.setConfig<double> ("xmin",l_cr[0]);
-  ns.setConfig<double> ("ymin",l_cr[1]);
-  ns.setConfig<double> ("zmin",l_cr[2]);
-
-  ns.setConfig<double> ("xmax",r_cr[0]);
-  ns.setConfig<double> ("ymax",r_cr[1]);
-  ns.setConfig<double> ("zmax",r_cr[2]);
-  ns.buildAnalyticalSurface();
-
-  // remember to set this to true in order to collect rays intersections data
-  ns.setCollectGridRays (true);
-  ns.colourGrid();
-  // retrieve intersections data from the map
-  rays = ns.getRaysMap();
-
-  // crossings_t::start[0] = l_cr[0];
-  // crossings_t::start[1] = l_cr[1];
-  // crossings_t::start[2] = l_cr[2];
-  // crossings_t::end[0] = r_cr[0];
-  // crossings_t::end[1] = r_cr[1];
-  // crossings_t::end[2] = r_cr[2];
-
-  l_c[0] = l_cr[0];
-  l_c[1] = l_cr[1];
-  l_c[2] = l_cr[2];
-  r_c[0] = r_cr[0];
-  r_c[1] = r_cr[1];
-  r_c[2] = r_cr[2];
-}
-
-
-void
-ray_cache_t::compute_ns_inters (crossings_t & ct)
-{
-
-  if (ct.dir == 0) {
-    double start_ray[3] = {l_c[ct.dir], ct.point[0], ct.point[1]};
-    bool compute_normals = true;
-
-
-    if (ct.point[0] < l_c[1] || ct.point[1] < l_c[2] || ct.point[0] > r_c[1] || ct.point[1] > r_c[2]) { //out of the molecule
-      ct.init = 1;
-      return;
-    }
-
-    std::cout << "Sending new ray in x direction for NS!" << std::endl;
-    ns.setDirection (ct.dir);
-    std::vector<std::pair<double,double*>> ints_norms; //intersections and normals
-    ns.castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
-
-    if (ints_norms.size() != 0) {
-      for (unsigned i = 0; i < ints_norms.size(); i++) {
-        ct.inters.push_back (ints_norms[i].first);
-
-        ct.normals.push_back (* (ints_norms[i].second));
-        ct.normals.push_back (* (ints_norms[i].second+1));
-        ct.normals.push_back (* (ints_norms[i].second+2));
-      }
-    }
-
-    ct.init = 1; //ray is now initialized
-  }
-
-  if (ct.dir == 1) {
-    double start_ray[3] = {ct.point[0], l_c[ct.dir], ct.point[1]};
-    bool compute_normals = true;
-
-
-    if (ct.point[0] < l_c[0] || ct.point[1] < l_c[2] || ct.point[0] > r_c[0] || ct.point[1] > r_c[2]) { //out of the molecule
-      ct.init = 1;
-      return;
-    }
-    std::cout << "Sending new ray in y direction for NS!" << std::endl;
-    ns.setDirection (ct.dir);
-    std::vector<std::pair<double,double*>> ints_norms; //intersections and normals
-    ns.castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
-
-    if (ints_norms.size() != 0) {
-      for (unsigned i = 0; i < ints_norms.size(); i++) {
-        ct.inters.push_back (ints_norms[i].first);
-
-        ct.normals.push_back (* (ints_norms[i].second));
-        ct.normals.push_back (* (ints_norms[i].second+1));
-        ct.normals.push_back (* (ints_norms[i].second+2));
-      }
-    }
-
-    ct.init = 1; //ray is now initialized
-  }
-
-  if (ct.dir == 2) {
-    double start_ray[3] = {ct.point[0], ct.point[1], l_c[ct.dir]};
-    bool compute_normals = true;
-
-
-    if (ct.point[0] < l_c[0] || ct.point[1] < l_c[1] || ct.point[0] > r_c[0] || ct.point[1] > r_c[1]) { //out of the molecule
-      ct.init = 1;
-      return;
-    }
-    std::cout << "Sending new ray in z direction for NS!" << std::endl;
-    ns.setDirection (ct.dir);
-    std::vector<std::pair<double,double*>> ints_norms; //intersections and normals
-    ns.castAxisOrientedRay (start_ray, r_c[ct.dir], ints_norms, ct.dir, compute_normals);
-
-    if (ints_norms.size() != 0) {
-      for (unsigned i = 0; i < ints_norms.size(); i++) {
-        ct.inters.push_back (ints_norms[i].first);
-
-        ct.normals.push_back (* (ints_norms[i].second));
-        ct.normals.push_back (* (ints_norms[i].second+1));
-        ct.normals.push_back (* (ints_norms[i].second+2));
-      }
-    }
-
-    ct.init = 1; //ray is now initialized
-  }
-
-}
-*/
-
 
 void
 ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const NS::surface_type & surf_type,
@@ -1112,11 +937,6 @@ ray_cache_t::read_ct (const std::vector<unsigned char>& data, crossings_t& ct)
 
   if (numel_flags != 0) {
     init = init + sizeof (double)*2;
-    //ct.flags.resize (numel_flags);
-    //std::copy (init, init + sizeof(bool)*numel_flags,
-    //reinterpret_cast<unsigned char*> (&(ct.flags[0])));
-
-    //init = init + sizeof(bool)*numel_flags;
     ct.inters.resize (numel_flags);
     std::copy (init, init + sizeof (double)*numel_flags,
                reinterpret_cast<unsigned char*> (& (ct.inters[0])));

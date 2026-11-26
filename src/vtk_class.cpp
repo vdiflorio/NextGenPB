@@ -325,8 +325,6 @@ VTKWriter::appendData (const ByteArray& rawData)
 
   // Aggiorna l'offset (la dimensione totale dei dati scritti finora)
   offsetCounter += rawData.size();
-  // size_t alignTo = 8; // Multiplo di 8 per l'allineamento
-  // offsetCounter = (offsetCounter + alignTo - 1) & ~(alignTo - 1);
 }
 
 void
@@ -337,7 +335,6 @@ VTKWriter::writeDataArray (const std::string& type, const std::string& name, int
        << "\" NumberOfComponents=\"" << numComponents
        << "\" format=\"appended\" offset=\"" << offsetCounter << "\">\n";
 
-  // ByteArray rawData = serializeData(data);
   ByteArray rawData = serializeDataWithHeader (data);
   appendData (rawData);
 
@@ -349,7 +346,6 @@ void VTKWriter::writeConnectivity()
   file << "<DataArray type=\"Int32\" Name=\"connectivity\" format=\"appended\" offset=\"" << offsetCounter << "\">\n";
   file << "</DataArray>\n";
 
-  // ByteArray rawData = serializeData(t); // Serializza i dati come Int32
   ByteArray rawData = serializeDataWithHeader (t); // Serializza i dati come Int32
   appendData (rawData); // Aggiunge al contenitore binario
 }
@@ -371,7 +367,6 @@ void VTKWriter::writeOffsets()
   file << "<DataArray type=\"Int32\" Name=\"offsets\" format=\"appended\" offset=\"" << offsetCounter << "\">\n";
   file << "</DataArray>\n";
 
-  // ByteArray rawData = serializeData(offsets);
   ByteArray rawData = serializeDataWithHeader (offsets);
   appendData (rawData);
 }
@@ -384,7 +379,6 @@ void VTKWriter::writeCellTypes()
   file << "<DataArray type=\"Int32\" Name=\"types\" format=\"appended\" offset=\"" << offsetCounter << "\">\n";
   file << "</DataArray>\n";
 
-  // ByteArray rawData = serializeData(types);
   ByteArray rawData = serializeDataWithHeader (types);
   appendData (rawData);
 }

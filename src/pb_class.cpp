@@ -595,7 +595,6 @@ poisson_boltzmann::create_mesh ()
     }
 
     outlevel = ratio_l_b;
-    // outlevel = 1;
     ////////////////////////////////////////
 
 
@@ -1194,7 +1193,6 @@ poisson_boltzmann::parse_options (int argc, char **argv)
 
   if (surf_type_num == 1) surf_type = NS::skin;
   else if (surf_type_num == 0) surf_type = NS::ses;
-  // else if (surf_type_num == 2) surf_type = NS::blobby;
   else surf_type = NS::ses;
 
   surf_param = g2 ( (surf_options + "surface_parameter").c_str (), 0.45);
@@ -1773,14 +1771,6 @@ poisson_boltzmann::init_tmesh_with_refine_box_scale ()
             retval = 1;
             break;
           }
-
-          // else if ((x1 >= this->l_c[0]) && (x1 <= this->r_c[0])
-          // && (y1 >= this->l_c[1]) && (y1 <= this->r_c[1])
-          // && (z1 >= this->l_c[2]) && (z1 <= this->r_c[2])
-          // &&currentlevel < this->scale_level_min_box) {
-          // retval = 1;
-          // break;
-          // }
         }
       }
     }
@@ -1815,17 +1805,6 @@ poisson_boltzmann::is_in (const NS::Atom& i,
   b = q->p (2, 0);
   t = q->p (2, 7);
 
-
-  // for (int ii = 1; ii < 8; ++ii) {
-  // l = q->p (0, ii) < l ? q->p (0, ii) : l;
-  // r = q->p (0, ii) > r ? q->p (0, ii) : r;
-  // f = q->p (1, ii) < f ? q->p (1, ii) : f;
-  // bk = q->p (1, ii) > bk ? q->p (1, ii) : bk;
-  // b = q->p (2, ii) < b ? q->p (2, ii) : b;
-  // t = q->p (2, ii) > t ? q->p (2, ii) : t;
-
-  // }
-
   retval = (i.pos[0] > l - tol) && (i.pos[0] <= r - tol); //make sure that the charge is assigned only once
   retval = retval && (i.pos[1] > f - tol) && (i.pos[1] <= bk - tol);
   retval = retval && (i.pos[2] > b - tol) && (i.pos[2] <= t - tol);
@@ -1849,17 +1828,6 @@ poisson_boltzmann::is_in_ref (const NS::Atom& i,
 
   b = q->p (2, 0);
   t = q->p (2, 7);
-
-
-  // for (int ii = 1; ii < 8; ++ii) {
-  // l = q->p (0, ii) < l ? q->p (0, ii) : l;
-  // r = q->p (0, ii) > r ? q->p (0, ii) : r;
-  // f = q->p (1, ii) < f ? q->p (1, ii) : f;
-  // bk = q->p (1, ii) > bk ? q->p (1, ii) : bk;
-  // b = q->p (2, ii) < b ? q->p (2, ii) : b;
-  // t = q->p (2, ii) > t ? q->p (2, ii) : t;
-
-  // }
 
   retval = (i.pos[0] >= l) && (i.pos[0] <= r);
   retval = retval && (i.pos[1] >= f) && (i.pos[1] <= bk);
@@ -2062,7 +2030,6 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
                       ray[i] = quadrant->p (direzioni[i], ii);
                     }
 
-                    // ray_cache.rays[idir].erase(ray);
                     ray_cache.rays_list[idir].insert (ray);
                   }
                 }
@@ -2446,15 +2413,11 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
           } else if (this->is_in_ns_surf (ray_cache, x, y, z, 2) < -0.5) {
             ray_cache.num_req_rays[2]++;
 
-            // std::array<double, 2> ray {x,y};
-
             ray_cache.rays_list[2].insert ({x,y});
           }
 
           if (this->is_in_ns_surf (ray_cache, x, y, z, 0) < -0.5) {
             ray_cache.num_req_rays[0]++;
-
-            // std::array<double, 2> ray {y,z};
 
             ray_cache.rays_list[0].insert ({y,z});
           }
@@ -3482,7 +3445,6 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
   // lis RHS
   LIS_INT i, is, ie, n_rhs, ln;
   LIS_VECTOR rhs_lis;
-  //n_rhs = tmsh.num_global_nodes();
   ln = rhs->get_owned_data ().size ();
 
   lis_vector_create (mpicomm, &rhs_lis);
@@ -3500,13 +3462,11 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
   //cleaning of rhs
   rhs.reset ();
 
-  //lis_vector_print(rhs_lis);
   // lis PHI
   LIS_VECTOR phi_lis;
 
   lis_vector_create (mpicomm, &phi_lis);
   lis_vector_set_size (phi_lis, ln, 0);
-  //lis_vector_set_size(phi_lis, 0, n_rhs);
   lis_vector_get_range (phi_lis, &is, &ie);
 
   // lis MATRIX
@@ -5341,17 +5301,8 @@ poisson_boltzmann::write_potential_on_surface (ray_cache_t & ray_cache)
   auto quadrant = this->tmsh.begin_quadrant_sweep();
 
   // File setup
-  // std::string filename_nodes = "phi_nodes_" + pqrfilename + ".txt";
-  // std::string filename_surf  = "phi_surf_" + pqrfilename + ".txt";
-
-  // std::ofstream phi_nodes_txt(filename_nodes);
-  // std::ofstream phi_surf_txt(filename_surf);
-  // FILE* phi_nod_delphi = std::fopen("filename_nodes_delphi.txt", "w");
-  // FILE* phi_sup_delphi = std::fopen("filename_sup_delphi.txt", "w");
   std::vector<std::string> phi_nodes_local;
   std::vector<std::string> phi_surf_local;
-  // std::vector<std::string> phi_nodes_delphi_local;
-  // std::vector<std::string> phi_sup_delphi_local;
 
   for (const int ii : border_quad) {
     quadrant[ii];
@@ -5437,27 +5388,6 @@ poisson_boltzmann::write_potential_on_surface (ray_cache_t & ray_cache)
         phi_surf_local.push_back (oss.str());
         oss.str ("");
         oss.clear();
-        // // Write to ASCII
-        // phi_nodes_txt << quadrant->p(0, i1) << "  " << quadrant->p(1, i1) << "  " << quadrant->p(2, i1) << "  " << tmp_phi_1 << "\n";
-        // phi_nodes_txt << quadrant->p(0, i2) << "  " << quadrant->p(1, i2) << "  " << quadrant->p(2, i2) << "  " << tmp_phi_2 << "\n";
-
-        // phi_surf_txt  << V[0] << "  " << V[1] << "  " << V[2] << "  " << phi_sup[j] << "\n";
-
-        // // Write to Delphi PDB-like format
-        // std::fprintf(phi_nod_delphi,
-        // "\nATOM  %5d %-4s %3s %s%4d    %8.3f%8.3f%8.3f%8.4f%8.4f",
-        // 1, "X", "XXX", " ", 0,
-        // quadrant->p(0, i1), quadrant->p(1, i1), quadrant->p(2, i1), tmp_phi_1, tmp_phi_2);
-
-        // std::fprintf(phi_nod_delphi,
-        // "\nATOM  %5d %-4s %3s %s%4d    %8.3f%8.3f%8.3f%8.4f%8.4f",
-        // 1, "X", "XXX", " ", 0,
-        // quadrant->p(0, i2), quadrant->p(1, i2), quadrant->p(2, i2), tmp_phi_1, tmp_phi_2);
-
-        // std::fprintf(phi_sup_delphi,
-        // "\nATOM  %5d %-4s %3s %s%4d    %8.3f%8.3f%8.3f%8.4f%8.4f",
-        // 1, "X", "XXX", " ", 0,
-        // V[0], V[1], V[2], phi_sup[j], 0.0);
       }
     }
   }
@@ -5495,11 +5425,6 @@ poisson_boltzmann::write_potential_on_surface (ray_cache_t & ray_cache)
 
   gather_and_write ("phi_nodes.txt", phi_nodes_local);
   gather_and_write ("phi_surf.txt", phi_surf_local);
-  // Close files
-  // phi_nodes_txt.close();
-  // phi_surf_txt.close();
-  // std::fclose(phi_nod_delphi);
-  // std::fclose(phi_sup_delphi);
 }
 
 
@@ -6006,9 +5931,7 @@ poisson_boltzmann::analitic_potential ()
 
 
   distributed_vector phi_an (tmsh.num_owned_nodes (), mpicomm);
-  // distributed_vector field_an (tmsh.num_owned_nodes (), mpicomm);
   bim3a_solution_with_ghosts (tmsh, phi_an, replace_op);
-  // bim3a_solution_with_ghosts (tmsh, field_an, replace_op);
 
   for (auto quadrant = this->tmsh.begin_quadrant_sweep ();
        quadrant != this->tmsh.end_quadrant_sweep ();
@@ -6024,20 +5947,9 @@ poisson_boltzmann::analitic_potential ()
             if (dist <= rs) {
               phi_an[quadrant->gt (ii)] = 1.0/ (pippo_out*rs) +
                                           i.charge* (rs-dist)/ (pippo_in*dist);
-              // field_an[quadrant->gt (ii)] = (1.0 + (10.0-dist)/dist)*
-              // i.charge/(pippo_in*dist);
             } else
               phi_an[quadrant->gt (ii)] = i.charge*exp (k* (rs-dist))/ (dist*pippo_out);
-
-            // field_an[quadrant->gt (ii)] = phi_an[quadrant->gt (ii)]*(k +1.0/dist);
           }
-
-          // else{
-          // for (int jj = 0; jj < quadrant->num_parents (ii); ++jj){
-          // phi_an[quadrant->gparent (jj, ii)] += 0.0;
-          // field_an[quadrant->gparent (jj, ii)] += 0.0;
-          // }
-          // }
         }
       }
     }
@@ -6045,8 +5957,6 @@ poisson_boltzmann::analitic_potential ()
 
   phi_an.assemble (replace_op);
   tmsh.octbin_export ("phi_an_0", phi_an);
-  // field_an.assemble (replace_op);
-  // tmsh.octbin_export ("field_an_0", field_an);
 }
 
 bool
@@ -6084,9 +5994,6 @@ poisson_boltzmann::controlla_coordinate (int i, const p8est_quadrant_t *quadrant
   b = vxyz[2];
   t = vxyz[3*7 +2];
 
-  // retval = (atoms[i].pos[0] > l- tol) && (atoms[i].pos[0] <= r- tol); //make sure that the charge is assigned only once
-  // retval = retval && (atoms[i].pos[1] > f- tol) && (atoms[i].pos[1] <= bk- tol);
-  // retval = retval && (atoms[i].pos[2] > b- tol) && (atoms[i].pos[2] <= t- tol);
   retval = (pos_atoms[i][0] > l- tol) && (pos_atoms[i][0] <= r- tol); //make sure that the charge is assigned only once
   retval = retval && (pos_atoms[i][1] > f- tol) && (pos_atoms[i][1] <= bk- tol);
   retval = retval && (pos_atoms[i][2] > b- tol) && (pos_atoms[i][2] <= t- tol);
@@ -6103,7 +6010,6 @@ poisson_boltzmann::cerca_atomo (p8est_t * p4est,
                                 void *point)
 {
   int *pt = (int *) point;
-  // std::cout << "\n pt: " <<*pt <<"\n"<< std::endl;
   bool tf = controlla_coordinate (*pt, quadrant);
 
   if (tf) {

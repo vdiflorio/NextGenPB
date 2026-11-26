@@ -41,10 +41,6 @@ public:
     : basename (basename_.empty() ? "default" : basename_),
       rank (rank_), offsetCounter (0)
   {
-
-    /*if (basename_.empty()) {
-      std::cerr << "Warning: Basename is empty. Setting basename to 'default'.\n";
-    }*/
     snprintf (filename, sizeof (filename), "%s_%4.4d.vtu", basename.c_str(), rank);
   }
 

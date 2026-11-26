@@ -48,8 +48,6 @@ const double p4esttol = 1 / std::pow (2, P8EST_QMAXLEVEL);
 // Problem parameters
 constexpr double e_0 = 8.85418781762e-12; //Dielectric void const [F/m]
 constexpr double kb = 1.380649e-23; //Boltzmann constant [J/K]
-// constexpr double T = 273.15 + 25; //Temperature [K]
-// constexpr double T = 273.15 + 25.00005445539216;
 constexpr double e = 1.602176634e-19; //Charge of an electron [C]
 constexpr double N_av = 6.022e23; //Avogadro Number [mol^-1]
 constexpr double Angs = 1e-10; //Angstrom [m]
@@ -432,8 +430,6 @@ struct
   p4est_topidx_t simple_conn_num_trees;
   std::unique_ptr<double[]> simple_conn_p;
   std::unique_ptr<p4est_topidx_t[]> simple_conn_t;
-  // double *simple_conn_p;
-  // p4est_topidx_t *simple_conn_t;
   std::vector<std::pair<p4est_topidx_t, p4est_topidx_t>> bcells;
 
   std::vector<NS::Atom> atoms;

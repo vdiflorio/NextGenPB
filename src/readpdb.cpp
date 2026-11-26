@@ -21,7 +21,6 @@ void read_pdb (const std::string& filename, std::vector<NS::Atom>& atoms)
       continue;
 
     NS::Atom atom;
-    // atom.ai.name    = line.substr(12, 4);
     std::string raw_name = line.substr (12, 4);
     raw_name.erase (std::remove_if (raw_name.begin(), raw_name.end(), ::isspace), raw_name.end());
     atom.ai.name = raw_name;
@@ -48,14 +47,6 @@ int parse_line_to_atom_radius (const std::string& line, NS::Atom& atom)
   while (iss >> tokens[count] && count < 6) {
     count++;
   }
-
-  // Inizializza campi non presenti
-  // atom.ai.resNum = 1;
-  // atom.ai.chain = 'X';
-  // atom.charge = 0.0f;
-  // atom.radius = 0.0f;
-  // atom.ai.resName = "XXX";
-  // atom.ai.name = "X";
 
   if (count == 2) {
     // atom_name  radius
@@ -97,14 +88,6 @@ int parse_line_to_atom_charge (const std::string& line, NS::Atom& atom)
   while (iss >> tokens[count] && count < 6) {
     count++;
   }
-
-  // Inizializza campi non presenti
-  // atom.ai.resNum = 1;
-  // atom.ai.chain = 'X';
-  // atom.charge = 0.0f;
-  // atom.radius = 0.0f;
-  // atom.ai.resName = "XXX";
-  // atom.ai.name = "X";
 
   if (count == 2) {
     // atom_name  charge
@@ -246,18 +229,6 @@ void write_pqr (const std::string& filename, const std::vector<NS::Atom>& atoms)
                   a.charge,
                   a.radius
                  );
-    // std::fprintf(fp,
-    // "ATOM  %5zu %-4s %-3s %4d    %8.3f%8.3f%8.3f %7.4f %7.4f\n",
-    // i + 1,
-    // a.ai.name.c_str(),
-    // a.ai.resName.c_str(),
-    // a.ai.resNum,
-    // a.pos[0],
-    // a.pos[1],
-    // a.pos[2],
-    // a.charge,
-    // a.radius
-    // );
   }
 
   std::fclose (fp);

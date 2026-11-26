@@ -23,22 +23,6 @@
 #include "readpdb.h"
 #include "vtk_class.h"
 
-// #include "wrapper_search.h"
-
-// int
-// cerca_atomo_wrapper (p8est_t *p4est,
-//                      p4est_topidx_t which_tree,
-//                      p8est_quadrant_t *quadrant,
-//                      p4est_locidx_t local_num,
-//                      void *point)
-// {
-
-//   poisson_boltzmann * pb_wrapper = static_cast<poisson_boltzmann*> (pb_global);
-//   return pb_wrapper->cerca_atomo (p4est, which_tree, quadrant, local_num,point);
-// }
-
-// static char filename[255];
-
 double crossings_t::start[3] = {0., 0., 0.};
 double crossings_t::end[3] = {0., 0., 0.};
 
@@ -61,7 +45,6 @@ main (int argc, char **argv)
 
   MPI_Init (&argc, &argv);
 
-  // int recursive, partforcoarsen, balance;
   MPI_Comm mpicomm = MPI_COMM_WORLD;
   int rank, size;
   tmesh_3d tmsh;
@@ -404,7 +387,6 @@ print_point (const std::array<std::vector<std::array<double, 2>>,3>& r)
 {
   std::ofstream ray_cached_file;
 
-  // ray_cached_file.open ("ray_cache_ns.txt");
   for (int i = 0; i < 3; ++i) {
     std::string filename = "ray_point_ns_";
     std::string extension = ".txt";
@@ -429,7 +411,6 @@ print_map (const std::array<std::map<std::array<double, 2>, crossings_t, map_com
 {
   std::ofstream ray_cached_file;
 
-  // ray_cached_file.open ("ray_cache_ns.txt");
   for (int i = 0; i < 3; ++i) {
     std::string filename = "ray_cache_ns_";
     std::string extension = ".txt";
@@ -463,27 +444,3 @@ print_map (const std::array<std::map<std::array<double, 2>, crossings_t, map_com
   }
 
 }
-
-/*
-void
-save_ray_cache (nlohmann::json& j, const std::map<std::array<double, 2>, crossings_t, map_compare>& r)
-{
-  std::vector<double> ints;
-
-  for (auto it : r) {
-    ints.clear();
-
-    j += nlohmann::json{{"ray", it.first}, {"inters", (it.second.inters)}, {"normals", (it.second.normals)}};
-
-    // if (it.second.inters.size()>0)
-    // {
-    // for (int i = 0; i < it.second.inters.size(); ++i)
-    // {
-    // std::cout<< std::hypot(it.first[0],it.first[1], it.second.inters[i]) << "  ";
-    // }
-    // std::cout<<std::endl;
-    // }
-  }
-}
-
-*/
