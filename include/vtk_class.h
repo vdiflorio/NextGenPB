@@ -30,7 +30,6 @@
 #include <quad_operators_3d.h>
 #include <tmesh_3d.h>
 
-// Data containers
 typedef std::vector<uint8_t> ByteArray;
 
 class VTKWriter
@@ -67,8 +66,7 @@ private:
   std::vector<double> p;
   std::vector<double> f_loc;
   std::vector<int> t;
-  // Byte offset into the appended-data block. 64 bit: per-rank pieces can exceed 2 GiB
-  // (an int here wrapped negative, producing unreadable .vtu files).
+  // Byte offset in the appended data: 64 bit, as a piece can exceed 2 GiB.
   uint64_t offsetCounter;
   int rank;
 
