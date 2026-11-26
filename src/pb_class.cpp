@@ -445,10 +445,6 @@ poisson_boltzmann::create_mesh ()
       r_cr[0] = cc_tmp[0] + nx*1.0/scale_x;
       r_cr[1] = cc_tmp[1] + ny*1.0/scale_y;
       r_cr[2] = cc_tmp[2] + nz*1.0/scale_z;
-
-      std::cout << "xb: " << l_cr[0] << ", " << r_cr[0] << std::endl;
-      std::cout << "yb: " << l_cr[1] << ", " << r_cr[1] << std::endl;
-      std::cout << "zb: " << l_cr[2] << ", " << r_cr[2] << "\n" << std::endl;
     }
 
     simple_conn_num_vertices = 8;
@@ -691,14 +687,11 @@ poisson_boltzmann::create_mesh ()
 
 
     if (rank == 0) {
-      std::cout << "cx: " << cc[0]
-                << " , cy: " << cc[1]
-                << " , cz: " << cc[2] << std::endl;
-
-      std::cout << "x: " << ll[0] << ", " << rr[0] << std::endl;
-      std::cout << "y: " << ll[1] << ", " << rr[1] << std::endl;
-      std::cout << "z: " << ll[2] << ", " << rr[2] << std::endl;
-
+      std::cout << "  Center of the System [AA]:  [" << cc[0] << ", " << cc[1] << ", " << cc[2] << "]\n";
+      std::cout << "  Complete Domain Box Size [AA]:\n";
+      std::cout << "      x = [" << ll[0] << ", " << rr[0] << "]\n";
+      std::cout << "      y = [" << ll[1] << ", " << rr[1] << "]\n";
+      std::cout << "      z = [" << ll[2] << ", " << rr[2] << "]\n";
     }
 
     simple_conn_num_vertices = 8;
@@ -741,10 +734,11 @@ poisson_boltzmann::create_mesh ()
     num_trees[2] = num_trees[0];
 
     if (rank == 0) {
-      std::cout << "x: " << l_cr[0] << ", " << r_cr[0] << std::endl;
-      std::cout << "y: " << l_cr[1] << ", " << r_cr[1] << std::endl;
-      std::cout << "z: " << l_cr[2] << ", " << r_cr[2] << "\n" << std::endl;
-      std::cout << "Number of trees: " << num_trees[0] << std::endl;
+      std::cout << "  Complete Domain Box Size [AA]:\n";
+      std::cout << "      x = [" << l_cr[0] << ", " << r_cr[0] << "]\n";
+      std::cout << "      y = [" << l_cr[1] << ", " << r_cr[1] << "]\n";
+      std::cout << "      z = [" << l_cr[2] << ", " << r_cr[2] << "]\n";
+      std::cout << "  Trees per side: " << num_trees[0] << "\n";
     }
 
     double bound_x = std::abs (r_cr[0]-l_cr[0]);
@@ -767,9 +761,10 @@ poisson_boltzmann::create_mesh ()
     }
   } else {
     if (rank == 0) {
-      std::cout << "x: " << ll[0] << ", " << rr[0] << std::endl;
-      std::cout << "y: " << ll[1] << ", " << rr[1] << std::endl;
-      std::cout << "z: " << ll[2] << ", " << rr[2] << "\n" << std::endl;
+      std::cout << "  Complete Domain Box Size [AA]:\n";
+      std::cout << "      x = [" << ll[0] << ", " << rr[0] << "]\n";
+      std::cout << "      y = [" << ll[1] << ", " << rr[1] << "]\n";
+      std::cout << "      z = [" << ll[2] << ", " << rr[2] << "]\n";
     }
 
     simple_conn_num_vertices = 8;
@@ -2611,7 +2606,8 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 
   if (bc == 1) { // Homogeneous Dirichlet BC
     if (std::fabs (pot_bc) > 1.e-5 && rank == 0)
-      std::cerr << "[WARNING] Boundary conditions may be inaccurate!!\n";
+      std::cerr << "[WARNING] phi = 0 on the boundary may be inaccurate: the domain is small for this"
+                << " Debye length. Enlarge it or use bc_type = 2.\n";
 
     for (auto const& ibc : bcells) {
       bcs.emplace_back (ibc.first, ibc.second,

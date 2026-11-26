@@ -49,7 +49,7 @@ void
 VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std::string> &baseNames, int numRanks)
 {
   if (fieldNames.size() != baseNames.size()) {
-    throw std::runtime_error ("Error: different number of field and names! ");
+    throw std::runtime_error ("Error: different numbers of field names and base names");
   }
 
   for (size_t i = 0; i < baseNames.size(); ++i) {
