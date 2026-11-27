@@ -25,7 +25,7 @@ struct poisson_boltzmann;
 // The p4est search callback is a plain function: the object it calls
 extern poisson_boltzmann* pb_global_wrapper;
 
-int cerca_atomo_wrapper(
+int find_atom_wrapper(
     p8est_t* p4est,
     p4est_topidx_t which_tree,
     p8est_quadrant_t* quadrant,

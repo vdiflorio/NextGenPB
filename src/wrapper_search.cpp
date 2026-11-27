@@ -3,16 +3,16 @@
 
 poisson_boltzmann* pb_global_wrapper = nullptr;
 
-int cerca_atomo_wrapper(p8est_t* p4est,
-                        p4est_topidx_t which_tree,
-                        p8est_quadrant_t* quadrant,
-                        p4est_locidx_t local_num,
-                        void* point)
+int find_atom_wrapper(p8est_t* p4est,
+                      p4est_topidx_t which_tree,
+                      p8est_quadrant_t* quadrant,
+                      p4est_locidx_t local_num,
+                      void* point)
 {
     if (!pb_global_wrapper)
         return -1;
 
-    return pb_global_wrapper->cerca_atomo(
+    return pb_global_wrapper->find_atom(
         p4est,
         which_tree,
         quadrant,

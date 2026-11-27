@@ -1850,11 +1850,11 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 
                     std::array<double, 2> ray;
 
-                    std::vector<int> direzioni = {0,1,2};
-                    direzioni.erase (direzioni.begin ()+idir);
+                    std::vector<int> ray_axes = {0,1,2};
+                    ray_axes.erase (ray_axes.begin ()+idir);
 
-                    for (unsigned i = 0; i < direzioni.size (); ++i) {
-                      ray[i] = quadrant->p (direzioni[i], ii);
+                    for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                      ray[i] = quadrant->p (ray_axes[i], ii);
                     }
 
                     ray_cache.rays_list[idir].insert (ray);
@@ -1863,21 +1863,21 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
               }
             } else {
               for (int idir = 0; idir < 3; ++idir) {
-                double pippo = is_in_ns_surf (ray_cache,
-                                              quadrant->p (0, ii),
-                                              quadrant->p (1, ii),
-                                              quadrant->p (2, ii), idir);
+                double inside = is_in_ns_surf (ray_cache,
+                                               quadrant->p (0, ii),
+                                               quadrant->p (1, ii),
+                                               quadrant->p (2, ii), idir);
 
-                if (pippo < -0.5) {
+                if (inside < -0.5) {
                   ray_cache.num_req_rays[idir]++;
 
                   std::array<double, 2> ray;
 
-                  std::vector<int> direzioni = {0,1,2};
-                  direzioni.erase (direzioni.begin ()+idir);
+                  std::vector<int> ray_axes = {0,1,2};
+                  ray_axes.erase (ray_axes.begin ()+idir);
 
-                  for (unsigned i = 0; i < direzioni.size (); ++i) {
-                    ray[i] = quadrant->p (direzioni[i], ii);
+                  for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                    ray[i] = quadrant->p (ray_axes[i], ii);
                   }
 
                   ray_cache.rays_list[idir].insert (ray);
@@ -1984,11 +1984,11 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 
                     std::array<double, 2> ray;
 
-                    std::vector<int> direzioni = {0,1,2};
-                    direzioni.erase (direzioni.begin ()+idir);
+                    std::vector<int> ray_axes = {0,1,2};
+                    ray_axes.erase (ray_axes.begin ()+idir);
 
-                    for (unsigned i = 0; i < direzioni.size (); ++i) {
-                      ray[i] = quadrant->p (direzioni[i], ii);
+                    for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                      ray[i] = quadrant->p (ray_axes[i], ii);
                     }
 
                     ray_cache.rays_list[idir].insert (ray);
@@ -1997,21 +1997,21 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
               }
             } else {
               for (int idir = 0; idir < 3; ++idir) {
-                double pippo = is_in_ns_surf (ray_cache,
-                                              quadrant->p (0, ii),
-                                              quadrant->p (1, ii),
-                                              quadrant->p (2, ii), idir);
+                double inside = is_in_ns_surf (ray_cache,
+                                               quadrant->p (0, ii),
+                                               quadrant->p (1, ii),
+                                               quadrant->p (2, ii), idir);
 
-                if (pippo < -0.5) {
+                if (inside < -0.5) {
                   ray_cache.num_req_rays[idir]++;
 
                   std::array<double, 2> ray;
 
-                  std::vector<int> direzioni = {0,1,2};
-                  direzioni.erase (direzioni.begin ()+idir);
+                  std::vector<int> ray_axes = {0,1,2};
+                  ray_axes.erase (ray_axes.begin ()+idir);
 
-                  for (unsigned i = 0; i < direzioni.size (); ++i) {
-                    ray[i] = quadrant->p (direzioni[i], ii);
+                  for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                    ray[i] = quadrant->p (ray_axes[i], ii);
                   }
 
                   ray_cache.rays_list[idir].insert (ray);
@@ -2398,11 +2398,11 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
               ray_cache.num_req_rays[idir]++;
               std::array<double, 2> ray;
 
-              std::vector<int> direzioni {0,1,2};
-              direzioni.erase (direzioni.begin ()+idir);
+              std::vector<int> ray_axes {0,1,2};
+              ray_axes.erase (ray_axes.begin ()+idir);
 
-              for (unsigned i = 0; i < direzioni.size (); ++i) {
-                ray[i] = quadrant->p (direzioni[i], ii);
+              for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                ray[i] = quadrant->p (ray_axes[i], ii);
               }
 
               ray_cache.rays_list[idir].insert (ray);
@@ -3597,11 +3597,11 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
       i2 = edge2nodes[2 * j + 1];
       x1 = quadrant->p (dir, i1);
       x2 = quadrant->p (dir, i2);
-      std::vector<int> direzioni {0,1,2};
-      direzioni.erase (direzioni.begin ()+dir);
+      std::vector<int> ray_axes {0,1,2};
+      ray_axes.erase (ray_axes.begin ()+dir);
 
-      for (unsigned i = 0; i < direzioni.size (); ++i) {
-        ray[i] = quadrant->p (direzioni[i], i1);
+      for (unsigned i = 0; i < ray_axes.size (); ++i) {
+        ray[i] = quadrant->p (ray_axes[i], i1);
       }
 
       if (ray_cache.aligned_mode) {
@@ -3632,11 +3632,11 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
       i2 = edge2nodes[2 * j + 1];
       x1 = quadrant->p (dir, i1);
       x2 = quadrant->p (dir, i2);
-      std::vector<int> direzioni {0,1,2};
-      direzioni.erase (direzioni.begin ()+dir);
+      std::vector<int> ray_axes {0,1,2};
+      ray_axes.erase (ray_axes.begin ()+dir);
 
-      for (unsigned i = 0; i < direzioni.size (); ++i) {
-        ray[i] = quadrant->p (direzioni[i], i1);
+      for (unsigned i = 0; i < ray_axes.size (); ++i) {
+        ray[i] = quadrant->p (ray_axes[i], i1);
       }
 
       if (ray_cache.aligned_mode) {
@@ -3667,11 +3667,11 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
       i2 = edge2nodes[2 * j + 1];
       x1 = quadrant->p (dir, i1);
       x2 = quadrant->p (dir, i2);
-      std::vector<int> direzioni {0,1,2};
-      direzioni.erase (direzioni.begin ()+dir);
+      std::vector<int> ray_axes {0,1,2};
+      ray_axes.erase (ray_axes.begin ()+dir);
 
-      for (unsigned i = 0; i < direzioni.size (); ++i) {
-        ray[i] = quadrant->p (direzioni[i], i1);
+      for (unsigned i = 0; i < ray_axes.size (); ++i) {
+        ray[i] = quadrant->p (ray_axes[i], i1);
       }
 
       if (ray_cache.aligned_mode) {
@@ -3709,11 +3709,11 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
          x2 = quadrant->p (dir, i2);
 
   std::array<double,2> ray;
-  std::vector<int> direzioni = {0,1,2};
-  direzioni.erase (direzioni.begin ()+dir);
+  std::vector<int> ray_axes = {0,1,2};
+  ray_axes.erase (ray_axes.begin ()+dir);
 
-  for (unsigned i = 0; i < direzioni.size (); ++i) {
-    ray[i] = quadrant->p (direzioni[i], i1);
+  for (unsigned i = 0; i < ray_axes.size (); ++i) {
+    ray[i] = quadrant->p (ray_axes[i], i1);
   }
 
   if (ray_cache.aligned_mode) {
@@ -5694,17 +5694,17 @@ poisson_boltzmann::analytic_solution (double x, double y, double z)
   double k2 = 2.0*C_0*Angs*Angs*e*e/ (e_0*e_out*kb*T);
   double k = std::sqrt (k2);
   double rs = 2.0;
-  double pippo_out = eps_out* (1.0+k*rs);
-  double pippo_in = eps_in*rs;
+  double den_out = eps_out* (1.0+k*rs);
+  double den_in = eps_in*rs;
   double dist= 0.0;
   double pot = 0.0;
 
   dist = std::hypot (x, y, z);
 
   if (dist <= rs)
-    pot = 1.0/ (pippo_out*rs) + (rs-dist)/ (pippo_in*dist);
+    pot = 1.0/ (den_out*rs) + (rs-dist)/ (den_in*dist);
   else
-    pot = exp (k* (rs-dist))/ (dist*pippo_out);
+    pot = exp (k* (rs-dist))/ (dist*den_out);
 
   return pot;
 }
@@ -5720,8 +5720,8 @@ poisson_boltzmann::analitic_potential ()
   double k2 = 2.0*C_0*Angs*Angs*e*e/ (e_0*e_out*kb*T);
   double k = std::sqrt (k2);
   double rs = 2.0;
-  double pippo_out = eps_out* (1.0+k*rs);
-  double pippo_in = eps_in*rs;
+  double den_out = eps_out* (1.0+k*rs);
+  double den_in = eps_in*rs;
   double dist= 0.0;
 
 
@@ -5740,10 +5740,10 @@ poisson_boltzmann::analitic_potential ()
                                 (i.pos[2] - quadrant->p (2,ii)));
 
             if (dist <= rs) {
-              phi_an[quadrant->gt (ii)] = 1.0/ (pippo_out*rs) +
-                                          i.charge* (rs-dist)/ (pippo_in*dist);
+              phi_an[quadrant->gt (ii)] = 1.0/ (den_out*rs) +
+                                          i.charge* (rs-dist)/ (den_in*dist);
             } else
-              phi_an[quadrant->gt (ii)] = i.charge*exp (k* (rs-dist))/ (dist*pippo_out);
+              phi_an[quadrant->gt (ii)] = i.charge*exp (k* (rs-dist))/ (dist*den_out);
           }
         }
       }
@@ -5755,7 +5755,7 @@ poisson_boltzmann::analitic_potential ()
 }
 
 bool
-poisson_boltzmann::controlla_coordinate (int i, const p8est_quadrant_t *quadrant)
+poisson_boltzmann::atom_in_quadrant (int i, const p8est_quadrant_t *quadrant)
 {
 
   double tol = p4esttol * (rr[0]-ll[0]);
@@ -5798,14 +5798,14 @@ poisson_boltzmann::controlla_coordinate (int i, const p8est_quadrant_t *quadrant
 
 
 int
-poisson_boltzmann::cerca_atomo (p8est_t * p4est,
-                                p4est_topidx_t which_tree,
-                                p8est_quadrant_t * quadrant,
-                                p4est_locidx_t local_num,
-                                void *point)
+poisson_boltzmann::find_atom (p8est_t * p4est,
+                              p4est_topidx_t which_tree,
+                              p8est_quadrant_t * quadrant,
+                              p4est_locidx_t local_num,
+                              void *point)
 {
   int *pt = (int *) point;
-  bool tf = controlla_coordinate (*pt, quadrant);
+  bool tf = atom_in_quadrant (*pt, quadrant);
 
   if (tf) {
     if (local_num >= 0) {
@@ -5842,7 +5842,7 @@ poisson_boltzmann::search_points()
         tmsh.p8est,
         0,
         NULL,
-        cerca_atomo_wrapper,
+        find_atom_wrapper,
         points
     );
 }

@@ -1089,14 +1089,14 @@ struct
                 std::array<std::array<int,3>,5> &triangles);
 
   bool
-  controlla_coordinate (int i, const p8est_quadrant_t *quadrant);
+  atom_in_quadrant (int i, const p8est_quadrant_t *quadrant);
 
   int
-  cerca_atomo (p8est_t * p4est,
-               p4est_topidx_t which_tree,
-               p8est_quadrant_t * quadrant,
-               p4est_locidx_t local_num,
-               void *point);
+  find_atom (p8est_t * p4est,
+             p4est_topidx_t which_tree,
+             p8est_quadrant_t * quadrant,
+             p4est_locidx_t local_num,
+             void *point);
 
   void
   search_points ();
