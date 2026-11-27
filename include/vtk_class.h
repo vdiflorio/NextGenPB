@@ -49,9 +49,6 @@ public:
   void writeFieldVtuBinary (tmesh_3d& tmsh,
                             const distributed_vector& field,
                             std::string &fieldname_);
-  void writeFieldVtuBinary_local (tmesh_3d& tmsh,
-                                  const distributed_vector& field,
-                                  std::string &fieldname_, double* l_cr, double* r_cr);
 
   void createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std::string> &baseNames, int numRanks);
 
@@ -71,8 +68,6 @@ private:
   int rank;
 
   void preparingData (const distributed_vector& field, tmesh_3d& tmsh);
-
-  void preparingData_local (const distributed_vector& field, tmesh_3d& tmsh, double* l_cr, double* r_cr);
 
   void setFieldName (std::string &fieldname_);
 

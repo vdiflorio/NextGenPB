@@ -32,20 +32,6 @@ VTKWriter:: writeFieldVtuBinary (tmesh_3d& tmsh,
 }
 
 void
-VTKWriter:: writeFieldVtuBinary_local (tmesh_3d& tmsh,
-                                       const distributed_vector& field,
-                                       std::string &fieldname_, double* l_cr, double* r_cr)
-{
-  preparingData_local (field, tmsh, l_cr, r_cr);
-  setFieldName (fieldname_);
-  initializeFile();
-  writePieceHeader();
-  writeGrid();
-  writeDataPoints();
-  finalizeFile();
-}
-
-void
 VTKWriter::createPvtuFile (std::vector<std::string> &fieldNames, std::vector<std::string> &baseNames, int numRanks)
 {
   if (fieldNames.size() != baseNames.size()) {
@@ -145,69 +131,6 @@ VTKWriter::preparingData (const distributed_vector& field, tmesh_3d& tmsh)
   }
 
   nnodes = f_loc.size ();
-}
-
-void VTKWriter::preparingData_local (const distributed_vector& field,
-                                     tmesh_3d& tmsh,
-                                     double* l_cr,
-                                     double* r_cr)
-{
-  nelems = 0;
-  nnodes = 0;
-
-  // position of each node in f_loc, by global index; -1 = not added yet
-  std::vector<int> global_to_local (tmsh.num_owned_nodes(), -1);
-
-  for (auto quadrant = tmsh.begin_quadrant_sweep();
-       quadrant != tmsh.end_quadrant_sweep();
-       ++quadrant) {
-
-    double x1 = quadrant->p (0, 0), y1 = quadrant->p (1, 0), z1 = quadrant->p (2, 0);
-    double x2 = quadrant->p (0, 7), y2 = quadrant->p (1, 7), z2 = quadrant->p (2, 7);
-
-    if ((x1 > l_cr[0]) && (x2 < r_cr[0]) &&
-        (y1 > l_cr[1]) && (y2 < r_cr[1]) &&
-        (z1 > l_cr[2]) && (z2 < r_cr[2])) {
-      for (int ii = 0; ii < 8; ++ii) {
-        int global_index = quadrant->gt (ii);
-
-        if (global_to_local[global_index] == -1) {
-          if (rank==1) {
-            std::cout << f_loc.size()<<" " << global_to_local[global_index] << "  " << global_index <<std::endl;
-          }
-
-          for (int jj = 0; jj < 3; ++jj) {
-            p.push_back (quadrant->p (jj, ii));
-          }
-
-          double field_value = 0.0;
-
-          if (!quadrant->is_hanging (ii)) {
-            field_value = field[global_index];
-          } else {
-            // hanging node: mean of the parent values
-            int num_parents = quadrant->num_parents (ii);
-
-            for (int pp = 0; pp < num_parents; ++pp) {
-              field_value += field[quadrant->gparent (pp, ii)];
-            }
-
-            field_value /= num_parents;
-          }
-
-          f_loc.push_back (field_value);
-
-          global_to_local[global_index] = nnodes++;
-        }
-
-        t.push_back (global_to_local[global_index]);
-      }
-
-      ++nelems;
-    }
-  }
-
-  nnodes = f_loc.size();
 }
 
 void
