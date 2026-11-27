@@ -17,6 +17,9 @@
  *  along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#ifndef SERIALIZE_H
+#define SERIALIZE_H
+
 #include <algorithm>
 #include <iostream>
 #include <map>
@@ -40,7 +43,7 @@ write (const std::vector<T>& container)
   std::vector<unsigned char> res (size, 0);
 
   std::copy (container.begin (), container.end (),
-             reinterpret_cast<T*> (& (res[0])));
+             reinterpret_cast<T*> (res.data ()));
 
   return res;
 }
@@ -59,7 +62,7 @@ read (const std::vector<unsigned char>& data,
   container.resize (numel);
 
   std::copy (data.begin (), data.end (),
-             reinterpret_cast<unsigned char*> (& (container[0])));
+             reinterpret_cast<unsigned char*> (container.data ()));
 }
 
 //! Bytes of a map of trivial types F, S: all the keys, then all the values.
@@ -74,7 +77,7 @@ write (const std::map<F,S>& container)
   size_t size = (sizeof (F) + sizeof (S)) * numel;
   std::vector<unsigned char> res (size, 0);
 
-  auto destf = reinterpret_cast<F*> (& (res[0]));
+  auto destf = reinterpret_cast<F*> (res.data ());
 
   for (auto ii = container.begin ();
        ii != container.end (); ++ii, ++destf)
@@ -103,7 +106,7 @@ read (const std::vector<unsigned char>& data,
   size_t size = (sizeof (F) + sizeof (S));
   size_t numel = data.size () * sizeof (unsigned char) / size;
 
-  auto destf = reinterpret_cast<const F*> (& (data[0]));
+  auto destf = reinterpret_cast<const F*> (data.data ());
 
   for (auto ii = 0; ii < numel; ++ii, ++destf)
     container[*destf];
@@ -158,7 +161,7 @@ read (const std::vector<unsigned char>& data,
 
   size_t pair_size = (sizeof (F) + sizeof (S));
   const size_t *psize =
-    (reinterpret_cast<const size_t*> (& (data[0])));
+    (reinterpret_cast<const size_t*> (data.data ()));
   size_t num_maps = *psize;
 
   container.resize (num_maps);
@@ -186,3 +189,4 @@ read (const std::vector<unsigned char>& data,
 }
 }
 
+#endif

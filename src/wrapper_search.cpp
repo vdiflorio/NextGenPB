@@ -10,7 +10,7 @@ int find_atom_wrapper(p8est_t* p4est,
                       void* point)
 {
     if (!pb_global_wrapper)
-        return -1;
+        return 0;
 
     return pb_global_wrapper->find_atom(
         p4est,
