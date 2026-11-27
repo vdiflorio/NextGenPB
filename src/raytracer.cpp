@@ -454,170 +454,168 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
     }
   }
 
-  if (size > 1) {
-    // Vertex colours. Rank 0 requests none, its maps are filled above.
-    {
-      int64_t my_send_count = (rank != 0) ? static_cast<int64_t> (my_vlist.size ()) : 0;
+  // Vertex colours. Rank 0 requests none, its maps are filled above.
+  {
+    int64_t my_send_count = (rank != 0) ? static_cast<int64_t> (my_vlist.size ()) : 0;
 
-      std::vector<int64_t> all_counts;
-      if (rank == 0) all_counts.resize (size);
-      MPI_Gather (&my_send_count, 1, MPI_INT64_T,
-                  rank == 0 ? all_counts.data () : nullptr,
-                  1, MPI_INT64_T, 0, MPI_COMM_WORLD);
+    std::vector<int64_t> all_counts;
+    if (rank == 0) all_counts.resize (size);
+    MPI_Gather (&my_send_count, 1, MPI_INT64_T,
+                rank == 0 ? all_counts.data () : nullptr,
+                1, MPI_INT64_T, 0, MPI_COMM_WORLD);
 
-      std::vector<int> vcounts, vdispls;
-      std::vector<int64_t> global_vlist;
-      int total_vreq = 0;
-      if (rank == 0) {
-        vcounts.resize (size);
-        vdispls.resize (size, 0);
-        for (int r = 0; r < size; ++r) vcounts[r] = static_cast<int> (all_counts[r]);
-        for (int r = 1; r < size; ++r) vdispls[r] = vdispls[r-1] + vcounts[r-1];
-        total_vreq = vdispls[size-1] + vcounts[size-1];
-        global_vlist.resize (total_vreq);
-      }
-
-      if (rank == 0)
-        MPI_Gatherv (MPI_IN_PLACE, 0, MPI_INT64_T,
-                     global_vlist.data (), vcounts.data (), vdispls.data (),
-                     MPI_INT64_T, 0, MPI_COMM_WORLD);
-      else
-        MPI_Gatherv (my_vlist.data (), static_cast<int> (my_vlist.size ()), MPI_INT64_T,
-                     nullptr, nullptr, nullptr,
-                     MPI_INT64_T, 0, MPI_COMM_WORLD);
-
-      // Rank 0 looks up colours
-      std::vector<uint8_t> global_vcolors;
-      if (rank == 0) {
-        global_vcolors.resize (total_vreq);
-        for (int i = 0; i < total_vreq; ++i) {
-          int64_t vid = global_vlist[i];
-          global_vcolors[i] = (vid >= 0 && static_cast<size_t> (vid) < aligned_surface.vertex_colors.size ())
-                              ? aligned_surface.vertex_colors[static_cast<size_t> (vid)] : 0;
-        }
-      }
-
-      std::vector<uint8_t> my_vcolors;
-      if (rank != 0) my_vcolors.resize (my_vlist.size ());
-
-      if (rank == 0)
-        MPI_Scatterv (global_vcolors.data (), vcounts.data (), vdispls.data (),
-                      MPI_BYTE, MPI_IN_PLACE, 0, MPI_BYTE, 0, MPI_COMM_WORLD);
-      else
-        MPI_Scatterv (nullptr, nullptr, nullptr, MPI_BYTE,
-                      my_vcolors.data (), static_cast<int> (my_vcolors.size ()), MPI_BYTE,
-                      0, MPI_COMM_WORLD);
-
-      if (rank != 0)
-        for (size_t i = 0; i < my_vlist.size (); ++i)
-          if (my_vcolors[i])
-            local_vertex_colors[my_vlist[i]] = my_vcolors[i];
+    std::vector<int> vcounts, vdispls;
+    std::vector<int64_t> global_vlist;
+    int total_vreq = 0;
+    if (rank == 0) {
+      vcounts.resize (size);
+      vdispls.resize (size, 0);
+      for (int r = 0; r < size; ++r) vcounts[r] = static_cast<int> (all_counts[r]);
+      for (int r = 1; r < size; ++r) vdispls[r] = vdispls[r-1] + vcounts[r-1];
+      total_vreq = vdispls[size-1] + vcounts[size-1];
+      global_vlist.resize (total_vreq);
     }
 
-    // Edge crossings, one direction at a time
-    for (unsigned dir = 0; dir < 3; ++dir) {
-      auto& my_edir = my_elist[dir];
+    if (rank == 0)
+      MPI_Gatherv (MPI_IN_PLACE, 0, MPI_INT64_T,
+                   global_vlist.data (), vcounts.data (), vdispls.data (),
+                   MPI_INT64_T, 0, MPI_COMM_WORLD);
+    else
+      MPI_Gatherv (my_vlist.data (), static_cast<int> (my_vlist.size ()), MPI_INT64_T,
+                   nullptr, nullptr, nullptr,
+                   MPI_INT64_T, 0, MPI_COMM_WORLD);
 
-      int64_t my_send_count = (rank != 0) ? static_cast<int64_t> (my_edir.size ()) : 0;
+    // Rank 0 looks up colours
+    std::vector<uint8_t> global_vcolors;
+    if (rank == 0) {
+      global_vcolors.resize (total_vreq);
+      for (int i = 0; i < total_vreq; ++i) {
+        int64_t vid = global_vlist[i];
+        global_vcolors[i] = (vid >= 0 && static_cast<size_t> (vid) < aligned_surface.vertex_colors.size ())
+                            ? aligned_surface.vertex_colors[static_cast<size_t> (vid)] : 0;
+      }
+    }
 
-      std::vector<int64_t> all_counts;
-      if (rank == 0) all_counts.resize (size);
-      MPI_Gather (&my_send_count, 1, MPI_INT64_T,
-                  rank == 0 ? all_counts.data () : nullptr,
-                  1, MPI_INT64_T, 0, MPI_COMM_WORLD);
+    std::vector<uint8_t> my_vcolors;
+    if (rank != 0) my_vcolors.resize (my_vlist.size ());
 
-      std::vector<int> ecounts, edispls;
-      std::vector<int64_t> global_elist;
-      int total_ereq = 0;
-      if (rank == 0) {
-        ecounts.resize (size);
-        edispls.resize (size, 0);
-        for (int r = 0; r < size; ++r) ecounts[r] = static_cast<int> (all_counts[r]);
-        for (int r = 1; r < size; ++r) edispls[r] = edispls[r-1] + ecounts[r-1];
-        total_ereq = edispls[size-1] + ecounts[size-1];
-        global_elist.resize (total_ereq);
+    if (rank == 0)
+      MPI_Scatterv (global_vcolors.data (), vcounts.data (), vdispls.data (),
+                    MPI_BYTE, MPI_IN_PLACE, 0, MPI_BYTE, 0, MPI_COMM_WORLD);
+    else
+      MPI_Scatterv (nullptr, nullptr, nullptr, MPI_BYTE,
+                    my_vcolors.data (), static_cast<int> (my_vcolors.size ()), MPI_BYTE,
+                    0, MPI_COMM_WORLD);
+
+    if (rank != 0)
+      for (size_t i = 0; i < my_vlist.size (); ++i)
+        if (my_vcolors[i])
+          local_vertex_colors[my_vlist[i]] = my_vcolors[i];
+  }
+
+  // Edge crossings, one direction at a time
+  for (unsigned dir = 0; dir < 3; ++dir) {
+    auto& my_edir = my_elist[dir];
+
+    int64_t my_send_count = (rank != 0) ? static_cast<int64_t> (my_edir.size ()) : 0;
+
+    std::vector<int64_t> all_counts;
+    if (rank == 0) all_counts.resize (size);
+    MPI_Gather (&my_send_count, 1, MPI_INT64_T,
+                rank == 0 ? all_counts.data () : nullptr,
+                1, MPI_INT64_T, 0, MPI_COMM_WORLD);
+
+    std::vector<int> ecounts, edispls;
+    std::vector<int64_t> global_elist;
+    int total_ereq = 0;
+    if (rank == 0) {
+      ecounts.resize (size);
+      edispls.resize (size, 0);
+      for (int r = 0; r < size; ++r) ecounts[r] = static_cast<int> (all_counts[r]);
+      for (int r = 1; r < size; ++r) edispls[r] = edispls[r-1] + ecounts[r-1];
+      total_ereq = edispls[size-1] + ecounts[size-1];
+      global_elist.resize (total_ereq);
+    }
+
+    if (rank == 0)
+      MPI_Gatherv (MPI_IN_PLACE, 0, MPI_INT64_T,
+                   global_elist.data (), ecounts.data (), edispls.data (),
+                   MPI_INT64_T, 0, MPI_COMM_WORLD);
+    else
+      MPI_Gatherv (my_edir.data (), static_cast<int> (my_edir.size ()), MPI_INT64_T,
+                   nullptr, nullptr, nullptr,
+                   MPI_INT64_T, 0, MPI_COMM_WORLD);
+
+    // Rank 0: compute per-edge crossing counts and pack flat crossings
+    std::vector<uint32_t> global_ec_counts;
+    std::vector<NS::PBEdgeCrossing> global_ec_flat;
+    std::vector<int> rank_xing_counts, rank_xing_displs;  // in bytes
+
+    if (rank == 0) {
+      global_ec_counts.resize (total_ereq, 0);
+      for (int i = 0; i < total_ereq; ++i) {
+        int64_t eid = global_elist[i];
+        if (eid >= 0 && eid < edge_count (dir, grid)) {
+          uint32_t beg  = aligned_surface.edge_offsets[dir][static_cast<size_t> (eid)];
+          uint32_t end2 = aligned_surface.edge_offsets[dir][static_cast<size_t> (eid) + 1];
+          global_ec_counts[i] = end2 - beg;
+          for (uint32_t p = beg; p < end2; ++p)
+            global_ec_flat.push_back (aligned_surface.edge_crossings[dir][p]);
+        }
       }
 
-      if (rank == 0)
-        MPI_Gatherv (MPI_IN_PLACE, 0, MPI_INT64_T,
-                     global_elist.data (), ecounts.data (), edispls.data (),
-                     MPI_INT64_T, 0, MPI_COMM_WORLD);
-      else
-        MPI_Gatherv (my_edir.data (), static_cast<int> (my_edir.size ()), MPI_INT64_T,
-                     nullptr, nullptr, nullptr,
-                     MPI_INT64_T, 0, MPI_COMM_WORLD);
-
-      // Rank 0: compute per-edge crossing counts and pack flat crossings
-      std::vector<uint32_t> global_ec_counts;
-      std::vector<NS::PBEdgeCrossing> global_ec_flat;
-      std::vector<int> rank_xing_counts, rank_xing_displs;  // in bytes
-
-      if (rank == 0) {
-        global_ec_counts.resize (total_ereq, 0);
-        for (int i = 0; i < total_ereq; ++i) {
-          int64_t eid = global_elist[i];
-          if (eid >= 0 && eid < edge_count (dir, grid)) {
-            uint32_t beg  = aligned_surface.edge_offsets[dir][static_cast<size_t> (eid)];
-            uint32_t end2 = aligned_surface.edge_offsets[dir][static_cast<size_t> (eid) + 1];
-            global_ec_counts[i] = end2 - beg;
-            for (uint32_t p = beg; p < end2; ++p)
-              global_ec_flat.push_back (aligned_surface.edge_crossings[dir][p]);
-          }
-        }
-
-        rank_xing_counts.resize (size, 0);
-        rank_xing_displs.resize (size, 0);
-        int flat_pos = 0;
-        for (int r = 0; r < size; ++r) {
-          rank_xing_displs[r] = flat_pos;
-          int n_structs = 0;
-          for (int e = edispls[r]; e < edispls[r] + ecounts[r]; ++e)
-            n_structs += static_cast<int> (global_ec_counts[e]);
-          rank_xing_counts[r] = n_structs * static_cast<int> (sizeof (NS::PBEdgeCrossing));
-          flat_pos += rank_xing_counts[r];
-        }
+      rank_xing_counts.resize (size, 0);
+      rank_xing_displs.resize (size, 0);
+      int flat_pos = 0;
+      for (int r = 0; r < size; ++r) {
+        rank_xing_displs[r] = flat_pos;
+        int n_structs = 0;
+        for (int e = edispls[r]; e < edispls[r] + ecounts[r]; ++e)
+          n_structs += static_cast<int> (global_ec_counts[e]);
+        rank_xing_counts[r] = n_structs * static_cast<int> (sizeof (NS::PBEdgeCrossing));
+        flat_pos += rank_xing_counts[r];
       }
+    }
 
-      // Scatter per-edge crossing counts to non-zero ranks
-      std::vector<uint32_t> my_ec_counts;
-      if (rank != 0) my_ec_counts.resize (my_edir.size ());
+    // Scatter per-edge crossing counts to non-zero ranks
+    std::vector<uint32_t> my_ec_counts;
+    if (rank != 0) my_ec_counts.resize (my_edir.size ());
 
-      if (rank == 0)
-        MPI_Scatterv (global_ec_counts.data (), ecounts.data (), edispls.data (),
-                      MPI_UINT32_T, MPI_IN_PLACE, 0, MPI_UINT32_T, 0, MPI_COMM_WORLD);
-      else
-        MPI_Scatterv (nullptr, nullptr, nullptr, MPI_UINT32_T,
-                      my_ec_counts.data (), static_cast<int> (my_ec_counts.size ()), MPI_UINT32_T,
-                      0, MPI_COMM_WORLD);
+    if (rank == 0)
+      MPI_Scatterv (global_ec_counts.data (), ecounts.data (), edispls.data (),
+                    MPI_UINT32_T, MPI_IN_PLACE, 0, MPI_UINT32_T, 0, MPI_COMM_WORLD);
+    else
+      MPI_Scatterv (nullptr, nullptr, nullptr, MPI_UINT32_T,
+                    my_ec_counts.data (), static_cast<int> (my_ec_counts.size ()), MPI_UINT32_T,
+                    0, MPI_COMM_WORLD);
 
-      // Scatter actual crossings (as raw bytes)
-      int my_total_xings = 0;
-      if (rank != 0)
-        for (auto c : my_ec_counts) my_total_xings += static_cast<int> (c);
-      int my_recv_bytes = my_total_xings * static_cast<int> (sizeof (NS::PBEdgeCrossing));
+    // Scatter actual crossings (as raw bytes)
+    int my_total_xings = 0;
+    if (rank != 0)
+      for (auto c : my_ec_counts) my_total_xings += static_cast<int> (c);
+    int my_recv_bytes = my_total_xings * static_cast<int> (sizeof (NS::PBEdgeCrossing));
 
-      std::vector<NS::PBEdgeCrossing> my_crossings (my_total_xings);
+    std::vector<NS::PBEdgeCrossing> my_crossings (my_total_xings);
 
-      if (rank == 0)
-        MPI_Scatterv (static_cast<void*> (global_ec_flat.data ()),
-                      rank_xing_counts.data (), rank_xing_displs.data (),
-                      MPI_BYTE, MPI_IN_PLACE, 0, MPI_BYTE, 0, MPI_COMM_WORLD);
-      else
-        MPI_Scatterv (nullptr, nullptr, nullptr, MPI_BYTE,
-                      static_cast<void*> (my_crossings.data ()), my_recv_bytes, MPI_BYTE,
-                      0, MPI_COMM_WORLD);
+    if (rank == 0)
+      MPI_Scatterv (static_cast<void*> (global_ec_flat.data ()),
+                    rank_xing_counts.data (), rank_xing_displs.data (),
+                    MPI_BYTE, MPI_IN_PLACE, 0, MPI_BYTE, 0, MPI_COMM_WORLD);
+    else
+      MPI_Scatterv (nullptr, nullptr, nullptr, MPI_BYTE,
+                    static_cast<void*> (my_crossings.data ()), my_recv_bytes, MPI_BYTE,
+                    0, MPI_COMM_WORLD);
 
-      if (rank != 0) {
-        size_t offset = 0;
-        for (size_t i = 0; i < my_edir.size (); ++i) {
-          if (my_ec_counts[i] == 0) continue;
-          auto& vec = local_edge_crossings[dir][my_edir[i]];
-          vec.resize (my_ec_counts[i]);
-          std::copy (my_crossings.begin () + static_cast<ptrdiff_t> (offset),
-                     my_crossings.begin () + static_cast<ptrdiff_t> (offset + my_ec_counts[i]),
-                     vec.begin ());
-          offset += my_ec_counts[i];
-        }
+    if (rank != 0) {
+      size_t offset = 0;
+      for (size_t i = 0; i < my_edir.size (); ++i) {
+        if (my_ec_counts[i] == 0) continue;
+        auto& vec = local_edge_crossings[dir][my_edir[i]];
+        vec.resize (my_ec_counts[i]);
+        std::copy (my_crossings.begin () + static_cast<ptrdiff_t> (offset),
+                   my_crossings.begin () + static_cast<ptrdiff_t> (offset + my_ec_counts[i]),
+                   vec.begin ());
+        offset += my_ec_counts[i];
       }
     }
   }
