@@ -199,7 +199,9 @@ main (int argc, char **argv)
 
   TOC ("create element markers");
 
-  if ( rank == 0) ray_cache.ns->clean();
+  // Legacy coupling only: in aligned mode ns is already freed.
+  if (rank == 0 && ray_cache.ns)
+    ray_cache.ns->clean ();
 
   TIC ();
 

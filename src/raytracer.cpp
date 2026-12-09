@@ -240,7 +240,7 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
   ns->setCollectGridRays (true);
   ns->colourGrid ();
 
-  rays = ns->getRaysMap ();
+  rays = std::move (ns->getRaysMap ());
 
   l_c[0] = l_cr[0];
   l_c[1] = l_cr[1];
@@ -302,7 +302,8 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
     return;
   }
 
-  aligned_surface = ns->getPBAlignedSurfaceData ();
+  // The getter is const, the NanoShaper object is not, so the const_cast is legal.
+  aligned_surface = std::move (const_cast<NS::PBAlignedSurfaceData&> (ns->getPBAlignedSurfaceData ()));
   aligned_mode = aligned_surface.valid;
   if (!aligned_mode)
     std::cerr << "NanoShaper did not export PB aligned surface data." << std::endl;
@@ -321,6 +322,10 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
   r_c[0] = r_cr[0];
   r_c[1] = r_cr[1];
   r_c[2] = r_cr[2];
+
+  // Aligned mode does not use NanoShaper after this point: free its grids.
+  if (aligned_mode)
+    ns.reset ();
 }
 
 void
