@@ -245,7 +245,8 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
   ns->setCollectGridRays (true);
   ns->colourGrid ();
 
-  rays = std::move (ns->getRaysMap ());
+  rays = ns->getRaysMap ();
+  rays_t ().swap (ns->getRaysMap ());
 
   l_c[0] = l_cr[0];
   l_c[1] = l_cr[1];
