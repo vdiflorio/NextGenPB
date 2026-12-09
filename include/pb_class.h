@@ -536,6 +536,15 @@ struct
 
   std::vector<int> border_quad;
 
+  // Surface table: one entry per border_quad cell, per-edge data only for
+  // crossed edges (the others have fraction 0.5).
+  bool surf_table_built = false;
+  std::vector<uint16_t> surf_found;
+  std::vector<uint32_t> surf_first;
+  std::vector<double> surf_frac;
+  std::vector<std::array<double,3>> surf_normal;
+  std::vector<int32_t> surf_vidx;
+
   std::vector<double> const_ones;
 
   std::unique_ptr<distributed_vector> markn;
@@ -1079,10 +1088,23 @@ struct
   cube_fraction_intersection (tmesh_3d::quadrant_iterator& quadrant,
                               const ray_cache_t & ray_cache);
 
-  void
+  // false: no crossing, frac = 0.5, norm unchanged.
+  bool
   normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
                        const ray_cache_t & ray_cache,
                        int edge, std::array<double,3> &norm,double &frac);
+
+  // After create_markers (final mesh), before free_surface_data.
+  void
+  build_surface_table (const ray_cache_t & ray_cache);
+
+  // Position of the cell in border_quad; aborts if absent.
+  int
+  border_index (int quad_idx) const;
+
+  // -1 if edge e of border cell c is not crossed.
+  int
+  surface_slot (int c, int e) const;
 
   int
   getTriangles (int cubeindex,

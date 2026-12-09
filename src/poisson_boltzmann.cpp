@@ -204,6 +204,11 @@ main (int argc, char **argv)
     ray_cache.ns->clean ();
 
   TIC ();
+  pb.build_surface_table (ray_cache);
+  ray_cache.free_surface_data ();
+  TOC ("build surface table");
+
+  TIC ();
 
   if (rank == 0) {
     std::cout << "\n========= [ Creating Density Map ] =========\n";

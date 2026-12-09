@@ -77,6 +77,11 @@ crossings_t &
 ray_cache_t::operator () (double x0, double x1, unsigned direct)
 {
 
+  if (data_freed) {
+    std::cerr << "ray_cache_t::operator (): surface data already freed" << std::endl;
+    MPI_Abort (MPI_COMM_WORLD, 1);
+  }
+
   int rank;
   MPI_Comm_rank (MPI_COMM_WORLD, &rank);
 
@@ -636,9 +641,32 @@ ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
   aligned_surface.valid = false;
 }
 
+void
+ray_cache_t::free_surface_data ()
+{
+  std::vector<uint8_t> ().swap (aligned_surface.vertex_colors);
+  for (int d = 0; d < 3; ++d) {
+    std::vector<uint32_t> ().swap (aligned_surface.edge_offsets[d]);
+    std::vector<NS::PBEdgeCrossing> ().swap (aligned_surface.edge_crossings[d]);
+  }
+  std::unordered_map<int64_t, uint8_t> ().swap (local_vertex_colors);
+  for (auto& m : local_edge_crossings)
+    std::unordered_map<int64_t, std::vector<NS::PBEdgeCrossing>> ().swap (m);
+  for (auto& m : rays)
+    std::remove_reference_t<decltype (m)> ().swap (m);
+  for (auto& l : rays_list)
+    std::remove_reference_t<decltype (l)> ().swap (l);
+  data_freed = true;
+}
+
 int
 ray_cache_t::vertex_color (double x, double y, double z) const
 {
+  if (data_freed) {
+    std::cerr << "vertex_color: surface data already freed" << std::endl;
+    MPI_Abort (MPI_COMM_WORLD, 1);
+  }
+
   const double coords[3] = {x, y, z};
   int idx[3] = {0, 0, 0};
 
@@ -682,6 +710,11 @@ ray_cache_t::aligned_edge_crossings (unsigned dir, double x1, double x2,
                                      const std::array<double, 2>& ray,
                                      std::vector<NS::PBEdgeCrossing>& crossings) const
 {
+  if (data_freed) {
+    std::cerr << "aligned_edge_crossings: surface data already freed" << std::endl;
+    MPI_Abort (MPI_COMM_WORLD, 1);
+  }
+
   crossings.clear ();
 
   if (dir > 2 || !aligned_mode)

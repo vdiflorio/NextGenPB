@@ -3580,6 +3580,21 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
 {
   std::array<double,12> fraction = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
 
+  if (surf_table_built) {
+    if (marker[quadrant->get_forest_quad_idx ()] == 0.5) {
+      const int c = border_index (quadrant->get_forest_quad_idx ());
+
+      for (int e = 0; e < 12; ++e) {
+        const int s = surface_slot (c, e);
+
+        if (s >= 0)
+          fraction[e] = surf_frac[s];
+      }
+    }
+
+    return fraction;
+  }
+
   int dir;
   int i1, i2;
   double x1, x2;
@@ -3696,12 +3711,24 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
   return fraction;
 }
 
-void
+bool
 poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
                                         const ray_cache_t & ray_cache,
                                         int edge, std::array<double,3> &norm,
                                         double &frac)
 {
+  if (surf_table_built) {
+    const int s = surface_slot (border_index (quadrant->get_forest_quad_idx ()), edge);
+    frac = 0.5;
+
+    if (s < 0)
+      return false;
+
+    norm = surf_normal[s];
+    frac = surf_frac[s];
+    return true;
+  }
+
   int dir = edge_axis[edge];
   int i1 = edge2nodes[2*edge ];
   int i2 = edge2nodes[2*edge + 1];
@@ -3723,8 +3750,9 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
       norm[0] = crossing.normal[0];
       norm[1] = crossing.normal[1];
       norm[2] = crossing.normal[2];
+      return true;
     }
-    return;
+    return false;
   }
 
   auto it0 = ray_cache.rays[dir].find (ray);
@@ -3732,6 +3760,7 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
   auto inters = it0->second.inters;
 
   frac = 0.5;
+  bool found = false;
 
   for (int ii =0; ii<inters.size (); ii++) {
     if (inters[ii]>= x1 && inters[ii] <=x2) {
@@ -3739,8 +3768,107 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
       norm[1] = normali[1 + 3*ii];
       norm[2] = normali[2 + 3*ii];
       frac = (inters[ii] - x1)/ (x2 - x1);
+      found = true;
     }
   }
+
+  return found;
+}
+
+int
+poisson_boltzmann::border_index (int quad_idx) const
+{
+  const auto it = std::lower_bound (border_quad.begin (), border_quad.end (), quad_idx);
+
+  if (it == border_quad.end () || *it != quad_idx) {
+    std::cerr << "border_index: quadrant " << quad_idx << " is not a border cell" << std::endl;
+    MPI_Abort (mpicomm, 1);
+  }
+
+  return static_cast<int> (it - border_quad.begin ());
+}
+
+int
+poisson_boltzmann::surface_slot (int c, int e) const
+{
+  const unsigned m = surf_found[c];
+
+  if (!(m & (1u << e)))
+    return -1;
+
+  return static_cast<int> (surf_first[c]) + __builtin_popcount (m & ((1u << e) - 1u));
+}
+
+void
+poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
+{
+  for (size_t c = 1; c < border_quad.size (); ++c)
+    if (border_quad[c] <= border_quad[c - 1]) {
+      std::cerr << "build_surface_table: border_quad not strictly increasing" << std::endl;
+      MPI_Abort (mpicomm, 1);
+    }
+
+  surf_table_built = false;
+  surf_found.assign (border_quad.size (), 0);
+  surf_first.assign (border_quad.size () + 1, 0);
+  surf_frac.clear ();
+  surf_normal.clear ();
+  surf_vidx.clear ();
+
+  auto quadrant = this->tmsh.begin_quadrant_sweep ();
+
+  for (size_t c = 0; c < border_quad.size (); ++c) {
+    quadrant[border_quad[c]];
+    surf_first[c] = static_cast<uint32_t> (surf_frac.size ());
+
+    if (marker[quadrant->get_forest_quad_idx ()] != 0.5) {
+      std::cerr << "build_surface_table: border cell with marker != 0.5" << std::endl;
+      MPI_Abort (mpicomm, 1);
+    }
+
+    const std::array<double,12> fr = cube_fraction_intersection (quadrant, ray_cache);
+
+    for (int e = 0; e < 12; ++e) {
+      std::array<double,3> N = {0.0, 0.0, 0.0};
+      double f;
+      const bool found = normal_intersection (quadrant, ray_cache, e, N, f);
+
+      if (std::memcmp (&f, &fr[e], sizeof (double)) != 0 || (!found && f != 0.5)) {
+        std::cerr << "build_surface_table: fraction mismatch, quadrant "
+                  << border_quad[c] << " edge " << e << std::endl;
+        MPI_Abort (mpicomm, 1);
+      }
+
+      if (!found)
+        continue;
+
+      surf_found[c] |= static_cast<uint16_t> (1u << e);
+      surf_frac.push_back (f);
+      surf_normal.push_back (N);
+
+      // OFF vertex of the crossing, aligned mode only.
+      if (ray_cache.aligned_mode) {
+        const int axis = edge_axis[e];
+        const int i1 = edge2nodes[2*e], i2 = edge2nodes[2*e+1];
+        const double x1 = quadrant->p (axis, i1), x2 = quadrant->p (axis, i2);
+        std::array<double,2> ray;
+
+        for (int d = 0, r = 0; d < 3; ++d)
+          if (d != axis) ray[r++] = quadrant->p (d, i1);
+
+        NS::PBEdgeCrossing xc;
+        double fx;
+        surf_vidx.push_back (ray_cache.aligned_edge_crossing (axis, x1, x2, ray, xc, fx)
+                             ? xc.vertex_index : -1);
+      }
+    }
+  }
+
+  surf_first[border_quad.size ()] = static_cast<uint32_t> (surf_frac.size ());
+  surf_frac.shrink_to_fit ();
+  surf_normal.shrink_to_fit ();
+  surf_vidx.shrink_to_fit ();
+  surf_table_built = true;
 }
 
 int
@@ -5280,17 +5408,11 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
                             * wha (tmp_eps[i1], tmp_eps[i2], frac)
                             * fl_dir[ip] * area_h[axis];
 
-        // OFF vertex index of the crossing: same selection as normal_intersection.
         int vidx = -1;
-        if (ray_cache.aligned_mode) {
-          const double x1 = quadrant->p (axis, i1), x2 = quadrant->p (axis, i2);
-          std::array<double,2> ray;
-          for (int d = 0, r = 0; d < 3; ++d)
-            if (d != axis) ray[r++] = quadrant->p (d, i1);
-          NS::PBEdgeCrossing xc;
-          double f;
-          if (ray_cache.aligned_edge_crossing (axis, x1, x2, ray, xc, f))
-            vidx = xc.vertex_index;
+        if (!surf_vidx.empty ()) {
+          const int s = surface_slot (border_index (ii), e);
+          if (s >= 0)
+            vidx = surf_vidx[s];
         }
 
         local_crossings.push_back ({V[0], V[1], V[2], N[0], N[1], N[2],

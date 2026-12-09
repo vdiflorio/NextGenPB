@@ -66,6 +66,7 @@ struct
   double r_c[3] = {0, 0, 0};
   int num_req_rays[3] = {0, 0, 0};
   std::array<std::set<std::array<double, 2>, map_compare>, 3> rays_list; // rays requested on this rank, cast by fill_cache
+  bool data_freed = false;
 
   crossings_t &
   operator () (double x0, double x1, unsigned dir = 1);
@@ -110,6 +111,10 @@ struct
   aligned_edge_crossing (unsigned dir, double x1, double x2,
                          const std::array<double, 2>& ray,
                          NS::PBEdgeCrossing& crossing, double& frac) const;
+
+  // All but grid, still read by write_ns_vert_potential.
+  void
+  free_surface_data ();
 
   void
   compute_ns_inters (crossings_t & ct);
