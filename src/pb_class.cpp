@@ -4805,9 +4805,8 @@ poisson_boltzmann::compute_forces ()
   // not solvent with ions, area and sum of n dA of the surface, min and max
   // cell size.
   std::vector<double> nq, nbad, area, nsum, hmin, hmax;
-  // Per merged body: centre x0 (geometric centre of the atoms), Maxwell
-  // force and its torque about x0, ionic pressure force and its torque.
-  std::vector<double> x0, fmax, tmax, fion, tion;
+  // Per merged body: Maxwell force and ionic pressure force.
+  std::vector<double> fmax, fion;
   // Pairs of bodies whose wall crosses the solute (contact = 1).
   std::vector<int> contact (nb * nb, 0);
   // Different sizes: nodes where the free-volume equation had no root
@@ -5019,23 +5018,19 @@ poisson_boltzmann::compute_forces ()
               // T_Maxwell n = (eps_out / 4 pi) (grad u (du/dx_k) - |grad u|^2 e_k / 2)
               // and -Pi n, in kT/AA^3 (u = e phi / kT, lengths in AA).
               const double g2 = gu[0] * gu[0] + gu[1] * gu[1] + gu[2] * gu[2];
-              double tn[3], pn[3] = {0.0, 0.0, 0.0}, r[3];
+              double tn[3], pn[3] = {0.0, 0.0, 0.0};
 
-              for (int i = 0; i < 3; ++i) {
+              for (int i = 0; i < 3; ++i)
                 tn[i] = eps_out / (4.0 * pi) * (gu[i] * gu[k] - (i == k ? 0.5 * g2 : 0.0));
-                r[i] = t0[i] + xi[i] * hq[i] - x0[3 * b + i];
-              }
 
               pn[k] = -pp;
               nsum[3 * b + k] += ag;
               area[b] += std::fabs (ag);
 
-              // F = sum T n dA, torque = sum (x - x0) x (T n) dA
+              // F = sum T n dA
               for (int i = 0; i < 3; ++i) {
                 fmax[3 * b + i] += ag * tn[i];
                 fion[3 * b + i] += ag * pn[i];
-                tmax[3 * b + i] += ag * (r[(i + 1) % 3] * tn[(i + 2) % 3] - r[(i + 2) % 3] * tn[(i + 1) % 3]);
-                tion[3 * b + i] += ag * (r[(i + 1) % 3] * pn[(i + 2) % 3] - r[(i + 2) % 3] * pn[(i + 1) % 3]);
               }
             }
           }
@@ -5079,27 +5074,15 @@ poisson_boltzmann::compute_forces ()
   hmin.assign (nbm, 1.e300);
   hmax.assign (nbm, 0.0);
   fmax.assign (3 * nbm, 0.0);
-  tmax.assign (3 * nbm, 0.0);
   fion.assign (3 * nbm, 0.0);
-  tion.assign (3 * nbm, 0.0);
 
-  // Atoms and geometric centre of each merged body. Radius 0: the dummy
-  // atoms added by read_atoms_from_pqr, not counted.
+  // Atoms of each merged body. Radius 0: the dummy atoms added by
+  // read_atoms_from_pqr, not counted.
   std::vector<int> na (nbm, 0);
-  x0.assign (3 * nbm, 0.0);
 
   for (std::size_t i = 0; i < body_atoms.size (); ++i)
-    if (r_atoms[i] > 0.0) {
-      const int b = merged[body_atoms[i]];
-      ++na[b];
-
-      for (int k = 0; k < 3; ++k)
-        x0[3 * b + k] += pos_atoms[i][k];
-    }
-
-  for (int b = 0; b < nbm; ++b)
-    for (int k = 0; k < 3; ++k)
-      x0[3 * b + k] /= na[b];
+    if (r_atoms[i] > 0.0)
+      ++na[merged[body_atoms[i]]];
 
   sweep (1);
 
@@ -5114,9 +5097,7 @@ poisson_boltzmann::compute_forces ()
   reduce (hmin, MPI_MIN);
   reduce (hmax, MPI_MAX);
   reduce (fmax, MPI_SUM);
-  reduce (tmax, MPI_SUM);
   reduce (fion, MPI_SUM);
-  reduce (tion, MPI_SUM);
 
   MPI_Allreduce (MPI_IN_PLACE, &ofail, 1, MPI_LONG, MPI_SUM, mpicomm);
 
@@ -5133,8 +5114,6 @@ poisson_boltzmann::compute_forces ()
     std::cout << std::left << std::setw (label_width) << "  Finest mesh step h [AA]:" << h << "\n";
 
     for (int b = 0; b < nbm; ++b) {
-      const double *cg = &x0[3 * b];
-
       // Chains of the merged body, joined by '+'.
       std::string chains;
       int nc = 0;
@@ -5145,7 +5124,7 @@ poisson_boltzmann::compute_forces ()
         }
 
       std::cout << "  Body " << b << " (chain '" << chains << "'" << (nc > 1 ? ", merged: in contact" : "")
-                << ", " << na[b] << " atoms, centre [" << cg[0] << ", " << cg[1] << ", " << cg[2] << "])\n";
+                << ", " << na[b] << " atoms)\n";
       std::cout << std::left << std::setw (label_width) << "    Layer quadrants:"
                 << static_cast<long> (nq[b]) << "  (cell size " << hmin[b] << " - " << hmax[b] << " AA)\n";
       std::cout << std::left << std::setw (label_width) << "    Surface area (dual faces) [AA^2]:"
@@ -5166,12 +5145,7 @@ poisson_boltzmann::compute_forces ()
                 << fmax[3 * b + 2] + fion[3 * b + 2] << "\n";
       std::cout << std::left << std::setw (label_width) << "    Force, total [kcal/(mol AA)]:"
                 << (fmax[3 * b] + fion[3 * b]) * kT_kcal << "  " << (fmax[3 * b + 1] + fion[3 * b + 1]) * kT_kcal
-                << "  " << (fmax[3 * b + 2] + fion[3 * b + 2]) * kT_kcal << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Torque about the centre, Maxwell [kT]:"
-                << tmax[3 * b] << "  " << tmax[3 * b + 1] << "  " << tmax[3 * b + 2] << "\n";
-      std::cout << std::left << std::setw (label_width) << "    Torque about the centre, total [kT]:"
-                << tmax[3 * b] + tion[3 * b] << "  " << tmax[3 * b + 1] + tion[3 * b + 1] << "  "
-                << tmax[3 * b + 2] + tion[3 * b + 2] << "\n" << std::setprecision (6);
+                << "  " << (fmax[3 * b + 2] + fion[3 * b + 2]) * kT_kcal << "\n" << std::setprecision (6);
     }
 
     if (ofail > 0)
@@ -5182,7 +5156,7 @@ poisson_boltzmann::compute_forces ()
     std::ofstream out ("forces.dat");
     out << "# Electrostatic forces by the stress tensor on the surface R_i + d, d = " << d << " AA\n"
         << "# body chains atoms  F_total[kT/AA] x y z  F_total[kcal/(mol AA)] x y z  F_Maxwell[kT/AA] x y z"
-        << "  F_ions[kT/AA] x y z  torque_total[kT] x y z  layer_quadrants  |sum n dA|[AA^2]\n";
+        << "  F_ions[kT/AA] x y z  layer_quadrants  |sum n dA|[AA^2]\n";
     out << std::setprecision (10);
 
     for (int b = 0; b < nbm; ++b) {
@@ -5192,15 +5166,13 @@ poisson_boltzmann::compute_forces ()
         if (merged[c] == b)
           chains += (chains.empty () ? "" : "+") + body_names[c];
 
-      const double *fm = &fmax[3 * b], *fi = &fion[3 * b], *tq = &tmax[3 * b], *ti = &tion[3 * b],
-                   *gi = &nsum[3 * b];
+      const double *fm = &fmax[3 * b], *fi = &fion[3 * b], *gi = &nsum[3 * b];
       out << b << " " << (chains.empty () ? "-" : chains) << " " << na[b];
 
       for (int k = 0; k < 3; ++k) out << " " << fm[k] + fi[k];
       for (int k = 0; k < 3; ++k) out << " " << (fm[k] + fi[k]) * kT_kcal;
       for (int k = 0; k < 3; ++k) out << " " << fm[k];
       for (int k = 0; k < 3; ++k) out << " " << fi[k];
-      for (int k = 0; k < 3; ++k) out << " " << tq[k] + ti[k];
 
       out << " " << static_cast<long> (nq[b]) << " "
           << std::sqrt (gi[0] * gi[0] + gi[1] * gi[1] + gi[2] * gi[2]) << "\n";
