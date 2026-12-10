@@ -5374,13 +5374,36 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
     std::array<double,8> tmp_phi, tmp_eps;
     std::vector<int> edg, fl_dir;
 
+    // Node id, hanging nodes included: gt () of a hanging node is a corner of
+    // the parent cell, not the node. A hanging node is the midpoint of parents
+    // j and n-1-j (its edge, or a diagonal of its face): j = smallest parent.
+    auto node_id = [&] (int i) -> long long {
+      if (!quadrant->is_hanging (i))
+        return quadrant->gt (i);
+
+      const int n = quadrant->num_parents (i);
+      int j0 = 0;
+
+      for (int j = 1; j < n; ++j)
+        if (quadrant->gparent (j, i) < quadrant->gparent (j0, i))
+          j0 = j;
+
+      const long long a = quadrant->gparent (j0, i);
+      const long long b = quadrant->gparent (n - 1 - j0, i);
+      return -1 - ((a << 31) | b);
+    };
+
+    // Edges and fluxes as in energy_pot_field: on refined meshes hanging nodes
+    // averaged over their parents, as in the matrix, so the q_pol summed over
+    // the vertices is charge_pol.
+    const bool refined = (loc_refinement == 1 || mesh_shape > 2
+                          || (mesh_shape == 2 && refine_box == 1));
+
     for (const int ii : border_quad) {
       quadrant[ii];
-      // Edges and fluxes as in energy_pot_field (classifyCube_flux_fast): raw
-      // nodal eps/phi, no hanging averaging, edges selected by the dielectric
-      // jump, so q_pol and phi0 match the solver, hanging nodes included.
-      std::tie (tmp_phi, tmp_eps, edg, fl_dir) =
-        classifyCube_flux_fast (quadrant, tmp_phi, tmp_eps);
+      std::tie (tmp_phi, tmp_eps, edg, fl_dir) = refined
+          ? classifyCube_flux (quadrant, tmp_phi, tmp_eps)
+          : classifyCube_flux_fast (quadrant, tmp_phi, tmp_eps);
 
       const std::array<double,3> hh = {
         quadrant->p (0,7) - quadrant->p (0,0),
@@ -5417,7 +5440,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
 
         local_crossings.push_back ({V[0], V[1], V[2], N[0], N[1], N[2],
           phi0 (tmp_eps[i1], tmp_eps[i2], tmp_phi[i1], tmp_phi[i2], frac), qpol,
-          (long long) quadrant->gt (i1), (long long) quadrant->gt (i2), vidx});
+          node_id (i1), node_id (i2), vidx});
       }
     }
   }
@@ -5587,7 +5610,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
     // Fallback: nearest distinct crossing (legacy; not one-to-one near grid nodes).
     if (!by_index) {
       // De-duplicate the per-cube crossings into distinct surface crossings, keyed
-      // by the p4est global edge (gt(i1),gt(i2)) -- not by spatial position. The
+      // by the node ids of the edge ends -- not by spatial position. The
       // same border edge is visited from up to 4 cubes: q_pol must be summed over
       // them (multiplicity), while phi0/position are identical. Keying on position
       // with a coarse snap would merge near-degenerate but distinct crossings
