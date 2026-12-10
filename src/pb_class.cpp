@@ -3271,10 +3271,26 @@ poisson_boltzmann::mumps_compute_electric_potential (ray_cache_t & ray_cache)
 
   mumps mumps_solver;
 
+  // COO arrays as A->aij () builds them, row by row: each row of the map
+  // matrix is freed once copied, so the two copies never coexist in full.
   std::vector<double> vals;
   std::vector<int> irow, jcol;
-
-  (*A).aij (vals, irow, jcol, mumps_solver.get_index_base ());
+  {
+    const int base = mumps_solver.get_index_base ();
+    const int rs = (*A).range_start (), re = (*A).range_end ();
+    const int onnz = (*A).owned_nnz ();
+    vals.reserve (onnz);
+    irow.reserve (onnz);
+    jcol.reserve (onnz);
+    for (int ii = rs; ii < re; ++ii) {
+      for (const auto & [col, val] : (*A)[ii]) {
+        irow.push_back (ii + base);
+        jcol.push_back (col + base);
+        vals.push_back (val);
+      }
+      (*A)[ii].clear ();
+    }
+  }
 
   mumps_solver.set_lhs_distributed ();
   mumps_solver.set_distributed_lhs_structure (tmsh.num_global_nodes (), irow, jcol);
@@ -3323,12 +3339,26 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
   MPI_Comm_size (mpicomm, &size);
   MPI_Comm_rank (mpicomm, &rank);
 
-  // CSR arrays
+  // CSR arrays as A->csr () builds them, row by row: each row of the map
+  // matrix is freed once copied, so the two copies never coexist in full.
   std::vector<double> vals;
   std::vector<int> irow, jcol;
-
-
-  (*A).csr (vals, jcol, irow);
+  {
+    const int rs = (*A).range_start (), re = (*A).range_end ();
+    const int onnz = (*A).owned_nnz ();
+    vals.reserve (onnz);
+    jcol.reserve (onnz);
+    irow.reserve (re - rs + 1);
+    for (int ii = rs; ii < re; ++ii) {
+      irow.push_back (vals.size ());
+      for (const auto & [col, val] : (*A)[ii]) {
+        jcol.push_back (col);
+        vals.push_back (val);
+      }
+      (*A)[ii].clear ();
+    }
+    irow.push_back (vals.size ());
+  }
 
   // LIS right-hand side
   LIS_INT i, is, ie, n_rhs, ln;
@@ -3363,7 +3393,7 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
   LIS_SCALAR *value; // nonzero values, row by row
   LIS_MATRIX A_lis;
 
-  nnz = (*A).owned_nnz ();
+  nnz = vals.size ();
   n = tmsh.num_owned_nodes ();
 
   A.reset ();
