@@ -1649,6 +1649,30 @@ operator>> (std::basic_istream<char>& inputfile, std::array<float,5> &a)
   return inputfile;
 }
 
+namespace
+{
+  // True if some cell on some rank has refine_count > 0 (sign > 0) or < 0
+  // (sign < 0). The count persists between calls and children inherit the
+  // parent's count - 1, so it is read here instead of the marker value.
+  bool
+  any_marked (tmesh_3d & tmsh, int sign, MPI_Comm comm)
+  {
+    int loc = 0;
+    for (auto q = tmsh.begin_quadrant_sweep ();
+         q != tmsh.end_quadrant_sweep (); ++q) {
+      int rc = static_cast<tmesh_3d::data_t *>
+               (q->the_quadrant->p.user_data)->refine_count;
+      if (sign > 0 ? rc > 0 : rc < 0) {
+        loc = 1;
+        break;
+      }
+    }
+    int glob = 0;
+    MPI_Allreduce (&loc, &glob, 1, MPI_INT, MPI_LOR, comm);
+    return glob != 0;
+  }
+}
+
 void
 poisson_boltzmann::init_tmesh ()
 {
@@ -1696,6 +1720,8 @@ poisson_boltzmann::init_tmesh_with_refine_scale ()
   };
   for (auto i = 0; i < scale_level; ++i) {
     tmsh.set_refine_marker (refinement);
+    if (! any_marked (tmsh, 1, mpicomm))
+      break; // later passes would mark the same unchanged mesh
     tmsh.refine (0, 1);
   }
   
@@ -1741,6 +1767,8 @@ poisson_boltzmann::init_tmesh_with_refine_box_scale ()
 
   for (auto i = 0; i < scale_level; ++i) {
     tmsh.set_refine_marker (refinement);
+    if (! any_marked (tmsh, 1, mpicomm))
+      break; // later passes would mark the same unchanged mesh
     tmsh.refine (0, 1);
   }
 }
@@ -1943,7 +1971,8 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
       };
 
       tmsh.set_refine_marker (refinement);
-      tmsh.refine (0, 1);
+      if (any_marked (tmsh, 1, mpicomm))
+        tmsh.refine (0, 1);
     }
 
     // Coarsening
@@ -2071,7 +2100,8 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
       };
 
       tmsh.set_coarsen_marker (coarsening);
-      tmsh.coarsen (0, 1);
+      if (any_marked (tmsh, -1, mpicomm))
+        tmsh.coarsen (0, 1);
     }
   }
 }
