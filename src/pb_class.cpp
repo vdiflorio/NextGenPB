@@ -2334,6 +2334,12 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
 
   int local_num;
 
+  // Each non-hanging node classified once per cycle, by its first cell: its
+  // coordinates, hence its rays, are the same from every cell. Not with several
+  // trees, where a node on a tree face is computed from two trees.
+  const bool once = simple_conn_num_trees == 1;
+  std::vector<char> node_in; // by local node: 0 = not seen, 1 = inside, 2 = outside
+
   for (int jj = 0; jj < num_cycles; ++jj) {
     ray_cache.num_req_rays[0] = 0; // reset at each cycle
     ray_cache.num_req_rays[1] = 0;
@@ -2342,6 +2348,8 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
     ray_cache.rays_list[1].clear ();
     ray_cache.rays_list[2].clear ();
 
+    if (once)
+      node_in.assign (tmsh.num_local_nodes (), 0);
 
     for (auto quadrant = this->tmsh.begin_quadrant_sweep ();
          quadrant != this->tmsh.end_quadrant_sweep ();
@@ -2355,6 +2363,11 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
                                                  {quadrant->p (0, 7), quadrant->p (1, 7), quadrant->p (2, 7)});
 
       for (int ii = 0; ii < 8; ++ii) {
+        if (once && ! quadrant->is_hanging (ii) && node_in[quadrant->t (ii)] != 0) {
+          num_int_nodes += node_in[quadrant->t (ii)] == 1;
+          continue;
+        }
+
         local_num =quadrant->gt (ii);
         x = quadrant->p (0, ii);
         y = quadrant->p (1, ii);
@@ -2389,6 +2402,9 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
 
           if (test_stern && !in_mol && stern.inside (x, y, z))
             (*reaction_nodes)[local_num] = 0.0;
+
+          if (once)
+            node_in[quadrant->t (ii)] = in_mol ? 1 : 2;
 
         } else
           for (int idir = 0; idir < 3; ++idir) {
