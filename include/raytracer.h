@@ -90,9 +90,6 @@ struct
                            bool do_triangulate=false, bool cavity_fill=false, double cavity_vol=11.4);
 
   void
-  broadcast_aligned_surface ();
-
-  void
   scatter_aligned_surface (tmesh_3d& tmsh);
 
   // Surface crossings of the grid lines, collected on rank 0 and sent to all

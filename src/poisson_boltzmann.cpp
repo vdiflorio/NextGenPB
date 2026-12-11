@@ -122,9 +122,6 @@ main (int argc, char **argv)
     std::cout << "\n============================================\n";
   }
 
-  if (size > 1 && pb.coupling_mode == 0 && (pb.loc_refinement == 1 || pb.mesh_shape == 4))
-    ray_cache.broadcast_aligned_surface ();
-
   TOC ("Building Surface with NanoShaper");
 
   MPI_Barrier (mpicomm);
