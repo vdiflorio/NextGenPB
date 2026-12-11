@@ -894,9 +894,6 @@ struct
       tmsh (mpicomm)
   { };
 
-  double
-  levelsetfun (double x, double y, double z);
-
   /**
    * 1 if (x, y, z) is inside the molecular surface, 0 if outside.
    * Aligned coupling: the NanoShaper colour of the vertex at the point.
@@ -968,14 +965,8 @@ struct
   bool
   is_in (const NS::Atom& i, tmesh_3d::quadrant_iterator q);
 
-  bool
-  is_in_ref (const NS::Atom& i, tmesh_3d::quadrant_iterator q);
-
   void
   refine_surface (ray_cache_t & ray_cache);
-
-  void
-  refine_only_surface (ray_cache_t & ray_cache);
 
   /**
    * Nodal coefficients and quadrant markers from the molecular surface.

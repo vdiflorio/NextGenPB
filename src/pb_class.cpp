@@ -799,27 +799,6 @@ poisson_boltzmann::create_mesh ()
 
 
 double
-poisson_boltzmann::levelsetfun (double x, double y, double z)
-{
-  double dist = 0.0;
-
-  for (const NS::Atom& i : atoms) {
-
-    dist += std::exp (surf_param * ( (std::pow (x - i.pos[0], 2) +
-                                      std::pow (y - i.pos[1], 2) +
-                                      std::pow (z - i.pos[2], 2)) /
-                                     (i.radius*i.radius) - 1.0));
-
-    if (dist > 1.5)
-      break;
-
-  }
-
-  return dist;
-}
-
-
-double
 poisson_boltzmann::is_in_ns_surf (ray_cache_t & ray_cache, double x, double y, double z, int dir)
 {
   if (ray_cache.aligned_mode)
@@ -1654,17 +1633,22 @@ namespace
   // True if some cell on some rank has refine_count > 0 (sign > 0) or < 0
   // (sign < 0). The count persists between calls and children inherit the
   // parent's count - 1, so it is read here instead of the marker value.
+  // Read from the p8est quadrant arrays: no bim++ iterator, no lnodes.
   bool
   any_marked (tmesh_3d & tmsh, int sign, MPI_Comm comm)
   {
+    const p8est_t *p8 = tmsh.p8est;
     int loc = 0;
-    for (auto q = tmsh.begin_quadrant_sweep ();
-         q != tmsh.end_quadrant_sweep (); ++q) {
-      int rc = static_cast<tmesh_3d::data_t *>
-               (q->the_quadrant->p.user_data)->refine_count;
-      if (sign > 0 ? rc > 0 : rc < 0) {
-        loc = 1;
-        break;
+    for (p4est_topidx_t t = p8->first_local_tree;
+         t <= p8->last_local_tree && ! loc; ++t) {
+      sc_array_t *quads = &p8est_tree_array_index (p8->trees, t)->quadrants;
+      for (size_t i = 0; i < quads->elem_count; ++i) {
+        int rc = static_cast<tmesh_3d::data_t *>
+                 (p8est_quadrant_array_index (quads, i)->p.user_data)->refine_count;
+        if (sign > 0 ? rc > 0 : rc < 0) {
+          loc = 1;
+          break;
+        }
       }
     }
     int glob = 0;
@@ -1801,30 +1785,6 @@ poisson_boltzmann::is_in (const NS::Atom& i,
   return retval;
 }
 
-bool
-poisson_boltzmann::is_in_ref (const NS::Atom& i,
-                              tmesh_3d::quadrant_iterator q)
-{
-
-  bool retval = false;
-  double l, r, t, b, f, bk;
-
-  l = q->p (0, 0);
-  r = q->p (0, 7);
-
-  f = q->p (1, 0);
-  bk = q->p (1, 7);
-
-  b = q->p (2, 0);
-  t = q->p (2, 7);
-
-  retval = (i.pos[0] >= l) && (i.pos[0] <= r);
-  retval = retval && (i.pos[1] >= f) && (i.pos[1] <= bk);
-  retval = retval && (i.pos[2] >= b) && (i.pos[2] <= t);
-
-  return retval;
-}
-
 void
 poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 {
@@ -1834,7 +1794,7 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 
   int num_cycles = 2;
 
-  if (size == 1 || surf_type_num == 2 || ray_cache.aligned_mode)
+  if (size == 1 || ray_cache.aligned_mode)
     num_cycles = 1;
 
   int coars_ref_cycles = (maxlevel - unilevel) > (unilevel - minlevel) ? (maxlevel - unilevel) : (unilevel - minlevel);
@@ -1862,31 +1822,25 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
           for (int ii = 0; ii < 8; ++ii) {
 
             if (! quadrant->is_hanging (ii)) {
-              if (surf_type_num == 2)
-                rcoeff[quadrant->gt (ii)] = levelsetfun (quadrant->p (0, ii),
+              for (int idir = 0; idir < 3; ++idir) {
+                rcoeff[quadrant->gt (ii)] = is_in_ns_surf (ray_cache,
+                                            quadrant->p (0, ii),
                                             quadrant->p (1, ii),
-                                            quadrant->p (2, ii));
-              else {
-                for (int idir = 0; idir < 3; ++idir) {
-                  rcoeff[quadrant->gt (ii)] = is_in_ns_surf (ray_cache,
-                                              quadrant->p (0, ii),
-                                              quadrant->p (1, ii),
-                                              quadrant->p (2, ii), idir);
+                                            quadrant->p (2, ii), idir);
 
-                  if (rcoeff[quadrant->gt (ii)] < -0.5) {
-                    ray_cache.num_req_rays[idir]++;
+                if (rcoeff[quadrant->gt (ii)] < -0.5) {
+                  ray_cache.num_req_rays[idir]++;
 
-                    std::array<double, 2> ray;
+                  std::array<double, 2> ray;
 
-                    std::vector<int> ray_axes = {0,1,2};
-                    ray_axes.erase (ray_axes.begin ()+idir);
+                  std::vector<int> ray_axes = {0,1,2};
+                  ray_axes.erase (ray_axes.begin ()+idir);
 
-                    for (unsigned i = 0; i < ray_axes.size (); ++i) {
-                      ray[i] = quadrant->p (ray_axes[i], ii);
-                    }
-
-                    ray_cache.rays_list[idir].insert (ray);
+                  for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                    ray[i] = quadrant->p (ray_axes[i], ii);
                   }
+
+                  ray_cache.rays_list[idir].insert (ray);
                 }
               }
             } else {
@@ -1946,25 +1900,8 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 
           }
 
-          if (this->surf_type_num == 2) {
-            if (max > 1 && min < 1)
-              retval = this->maxlevel - currentlevel;
-            else
-              for (const NS::Atom& i : atoms)
-                if (is_in_ref (i, q)) {
-                  retval = this->maxlevel - currentlevel;
-                  break;
-                }
-          } else {
-            if (max > 0.5 && min < 0.5)
-              retval = this->maxlevel - currentlevel;
-            else
-              for (const NS::Atom& i : atoms)
-                if (is_in_ref (i, q)) {
-                  retval = this->maxlevel - currentlevel;
-                  break;
-                }
-          }
+          if (max > 0.5 && min < 0.5)
+            retval = this->maxlevel - currentlevel;
         }
 
         return (retval);
@@ -1997,31 +1934,25 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
           for (int ii = 0; ii < 8; ++ii) {
 
             if (! quadrant->is_hanging (ii)) {
-              if (surf_type_num == 2)
-                rcoeff[quadrant->gt (ii)] = levelsetfun (quadrant->p (0, ii),
+              for (int idir = 0; idir < 3; ++idir) {
+                rcoeff[quadrant->gt (ii)] = is_in_ns_surf (ray_cache,
+                                            quadrant->p (0, ii),
                                             quadrant->p (1, ii),
-                                            quadrant->p (2, ii));
-              else {
-                for (int idir = 0; idir < 3; ++idir) {
-                  rcoeff[quadrant->gt (ii)] = is_in_ns_surf (ray_cache,
-                                              quadrant->p (0, ii),
-                                              quadrant->p (1, ii),
-                                              quadrant->p (2, ii), idir);
+                                            quadrant->p (2, ii), idir);
 
-                  if (rcoeff[quadrant->gt (ii)] < -0.5) {
-                    ray_cache.num_req_rays[idir]++;
+                if (rcoeff[quadrant->gt (ii)] < -0.5) {
+                  ray_cache.num_req_rays[idir]++;
 
-                    std::array<double, 2> ray;
+                  std::array<double, 2> ray;
 
-                    std::vector<int> ray_axes = {0,1,2};
-                    ray_axes.erase (ray_axes.begin ()+idir);
+                  std::vector<int> ray_axes = {0,1,2};
+                  ray_axes.erase (ray_axes.begin ()+idir);
 
-                    for (unsigned i = 0; i < ray_axes.size (); ++i) {
-                      ray[i] = quadrant->p (ray_axes[i], ii);
-                    }
-
-                    ray_cache.rays_list[idir].insert (ray);
+                  for (unsigned i = 0; i < ray_axes.size (); ++i) {
+                    ray[i] = quadrant->p (ray_axes[i], ii);
                   }
+
+                  ray_cache.rays_list[idir].insert (ray);
                 }
               }
             } else {
@@ -2081,19 +2012,8 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
 
           }
 
-          if (this->surf_type_num == 2) {
-            if (min > 1 || max < 1)
-              retval = currentlevel - this->minlevel;
-          } else {
-            if (min > 0.5 || max < 0.5)
-              retval = currentlevel - this->minlevel;
-          }
-
-          for (const NS::Atom& i : atoms)
-            if (is_in_ref (i, q)) {
-              retval = 0;
-              break;
-            }
+          if (min > 0.5 || max < 0.5)
+            retval = currentlevel - this->minlevel;
         }
 
         return (retval);
