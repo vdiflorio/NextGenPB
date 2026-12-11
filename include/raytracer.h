@@ -95,6 +95,11 @@ struct
   void
   scatter_aligned_surface (tmesh_3d& tmsh);
 
+  // Surface crossings of the grid lines, collected on rank 0 and sent to all
+  // ranks: aligned from edge_crossings, legacy from the rays of colourGrid.
+  std::vector<std::array<double, 3>>
+  surface_points () const;
+
   int
   vertex_color (double x, double y, double z) const;
 

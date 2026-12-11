@@ -135,7 +135,9 @@ main (int argc, char **argv)
     std::cout << "\n============ [ Building Grid ] =============\n";
   }
 
-  if (pb.mesh_shape == 0 || pb.refine_box == 1 || pb.mesh_shape == 4) {
+  if (pb.mesh_shape == 4) {
+    pb.init_tmesh_uniform (pb.outlevel); // outlevel = minlevel
+  } else if (pb.mesh_shape == 0 || pb.refine_box == 1) {
     pb.init_tmesh_with_refine_scale();
   } else if (pb.mesh_shape == 3) {
     pb.init_tmesh_with_refine_box_scale();
@@ -143,41 +145,44 @@ main (int argc, char **argv)
     pb.init_tmesh();
   }
 
-  int local_nodes = pb.tmsh.num_local_nodes();
-  int local_quads = pb.tmsh.num_local_quadrants();
-
-  std::vector<int> all_nodes, all_quads;
-
-  if (rank == 0) {
-    all_nodes.resize (size);
-    all_quads.resize (size);
-  }
-
-  MPI_Gather (&local_nodes, 1, MPI_INT,
-              all_nodes.data(), 1, MPI_INT,
-              0, mpicomm);
-
-  MPI_Gather (&local_quads, 1, MPI_INT,
-              all_quads.data(), 1, MPI_INT,
-              0, mpicomm);
-
-  if (rank == 0) {
-    for (int r = 0; r < size; ++r) {
-      std::cout << "  [Rank " << r << "] Local nodes     : " << all_nodes[r] << '\n';
-      std::cout << "  [Rank " << r << "] Local quadrants : " << all_quads[r] << '\n';
+  // Cells per rank and in total; with_nodes also the nodes, which builds
+  // lnodes if the mesh has none (collective: all ranks count first).
+  auto print_mesh_size = [&] (bool with_nodes) {
+    int local_nodes = with_nodes ? pb.tmsh.num_local_nodes () : 0;
+    int local_quads = pb.tmsh.num_local_quadrants ();
+    std::vector<int> all_nodes, all_quads;
+    if (rank == 0) {
+      all_nodes.resize (size);
+      all_quads.resize (size);
     }
+    if (with_nodes)
+      MPI_Gather (&local_nodes, 1, MPI_INT, all_nodes.data (), 1, MPI_INT, 0, mpicomm);
+    MPI_Gather (&local_quads, 1, MPI_INT, all_quads.data (), 1, MPI_INT, 0, mpicomm);
+    if (rank == 0) {
+      for (int r = 0; r < size; ++r) {
+        if (with_nodes)
+          std::cout << "  [Rank " << r << "] Local nodes     : " << all_nodes[r] << '\n';
+        std::cout << "  [Rank " << r << "] Local quadrants : " << all_quads[r] << '\n';
+      }
+      if (with_nodes)
+        std::cout << "  [Global] Total nodes     : " << pb.tmsh.num_global_nodes() << '\n';
+      std::cout << "  [Global] Total quadrants : " << pb.tmsh.num_global_quadrants() << '\n';
+      std::cout << "============================================\n";
+    }
+  };
 
-    std::cout << "  [Global] Total nodes     : " << pb.tmsh.num_global_nodes() << '\n';
-    std::cout << "  [Global] Total quadrants : " << pb.tmsh.num_global_quadrants() << '\n';
-    std::cout << "============================================\n";
-  }
+  const bool adapt = pb.loc_refinement == 1 || pb.mesh_shape == 4;
+  print_mesh_size (! adapt); // nodes only on the final mesh
 
   TOC ("Building Grid");
 
-  if (pb.loc_refinement == 1 || pb.mesh_shape == 4) {
+  if (adapt) {
     TIC ();
-    pb.refine_surface (ray_cache);
-    TOC ("refine the box");
+    if (rank == 0)
+      std::cout << "\n======= [ Adapting Mesh to Surface ] =======\n";
+    pb.adapt_mesh_to_surface (ray_cache);
+    print_mesh_size (true);
+    TOC ("Adapt mesh to surface");
   }
 
   // Each rank keeps the surface data of its own part of the final mesh.

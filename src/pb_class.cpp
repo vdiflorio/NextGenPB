@@ -1655,6 +1655,108 @@ namespace
     MPI_Allreduce (&loc, &glob, 1, MPI_INT, MPI_LOR, comm);
     return glob != 0;
   }
+
+  // Context of the surface search. p8est->user_pointer belongs to bim++
+  // (replace_callback), so the callbacks reach it through this pointer.
+  struct surface_search_t
+  {
+    double tol;
+    int rc;              // refine_count given to the leaves found
+    int maxlevel;        // only leaves below this level are changed
+    long long changed;   // local leaves whose refine_count was changed
+    double lo[3], hi[3]; // box of the current quadrant
+  };
+  surface_search_t *surface_search = nullptr;
+
+  // Quadrant callback: box of the quadrant, once per quadrant. p4est calls
+  // the point callbacks of a quadrant before it descends to the children.
+  int
+  surface_quadrant (p8est_t *p8, p4est_topidx_t tree, p8est_quadrant_t *q,
+                    p4est_locidx_t, void *)
+  {
+    const p4est_qcoord_t len = P8EST_QUADRANT_LEN (q->level);
+    p8est_qcoord_to_vertex (p8->connectivity, tree, q->x, q->y, q->z,
+                            surface_search->lo);
+    p8est_qcoord_to_vertex (p8->connectivity, tree, q->x + len, q->y + len,
+                            q->z + len, surface_search->hi);
+    return 1;
+  }
+
+  // Point callback: the closed box, widened by tol, contains the point. On a
+  // leaf (stored quadrant) refine_count is written directly.
+  int
+  surface_point (p8est_t *, p4est_topidx_t, p8est_quadrant_t *q,
+                 p4est_locidx_t local_num, void *point)
+  {
+    const double *p = static_cast<const double *> (point);
+    surface_search_t *s = surface_search;
+    for (int d = 0; d < 3; ++d)
+      if (p[d] < s->lo[d] - s->tol || p[d] > s->hi[d] + s->tol)
+        return 0;
+    if (local_num >= 0 && q->level < s->maxlevel) {
+      int &rc = static_cast<tmesh_3d::data_t *> (q->p.user_data)->refine_count;
+      if (rc != s->rc) {
+        rc = s->rc;
+        ++s->changed;
+      }
+    }
+    return 1;
+  }
+
+  // refine_count = rc on the local leaves below maxlevel that contain a point;
+  // only the leaves found are touched. Returns the global number changed.
+  long long
+  set_count_on_found (tmesh_3d & tmsh, std::vector<std::array<double, 3>> & pts,
+                      double tol, int rc, int maxlevel, MPI_Comm comm)
+  {
+    surface_search_t ctx {tol, rc, maxlevel, 0, {}, {}};
+    sc_array_t points; // view on pts: nothing to free
+    sc_array_init_data (&points, pts.data (), sizeof (pts[0]), pts.size ());
+    surface_search = &ctx;
+    p8est_search_local (tmsh.p8est, 0, surface_quadrant, surface_point, &points);
+    surface_search = nullptr;
+    long long glob = 0;
+    MPI_Allreduce (&ctx.changed, &glob, 1, MPI_LONG_LONG, MPI_SUM, comm);
+    return glob;
+  }
+
+  // refine_count of every local leaf: -1 above level, 0 otherwise (no count
+  // left from earlier passes). Returns the global number at -1.
+  long long
+  mark_above (tmesh_3d & tmsh, int level, MPI_Comm comm)
+  {
+    p8est_t *p8 = tmsh.p8est;
+    long long loc = 0;
+    for (p4est_topidx_t t = p8->first_local_tree; t <= p8->last_local_tree; ++t) {
+      sc_array_t *quads = &p8est_tree_array_index (p8->trees, t)->quadrants;
+      for (size_t i = 0; i < quads->elem_count; ++i) {
+        p8est_quadrant_t *q = p8est_quadrant_array_index (quads, i);
+        const int rc = q->level > level ? -1 : 0;
+        static_cast<tmesh_3d::data_t *> (q->p.user_data)->refine_count = rc;
+        loc += (rc != 0);
+      }
+    }
+    long long glob = 0;
+    MPI_Allreduce (&loc, &glob, 1, MPI_LONG_LONG, MPI_SUM, comm);
+    return glob;
+  }
+
+  // Global number of leaves per level, from the p8est trees (no loop on the
+  // leaves).
+  std::vector<long long>
+  cells_per_level (tmesh_3d & tmsh, MPI_Comm comm)
+  {
+    p8est_t *p8 = tmsh.p8est;
+    std::vector<long long> loc (P8EST_QMAXLEVEL + 1, 0), glob (loc.size (), 0);
+    for (p4est_topidx_t t = p8->first_local_tree; t <= p8->last_local_tree; ++t) {
+      const p8est_tree_t *tree = p8est_tree_array_index (p8->trees, t);
+      for (std::size_t l = 0; l < loc.size (); ++l)
+        loc[l] += tree->quadrants_per_level[l];
+    }
+    MPI_Allreduce (loc.data (), glob.data (), static_cast<int> (loc.size ()),
+                   MPI_LONG_LONG, MPI_SUM, comm);
+    return glob;
+  }
 }
 
 void
@@ -1664,6 +1766,22 @@ poisson_boltzmann::init_tmesh ()
     tmsh.set_refine_marker (uniform_refinement);
     tmsh.refine (0, 1);
   }
+}
+
+void
+poisson_boltzmann::init_tmesh_uniform (int levels)
+{
+  // refine_count written once on the local leaves, from the p8est arrays:
+  // children inherit the count - 1, so each pass refines every leaf.
+  p8est_t *p8 = tmsh.p8est;
+  for (p4est_topidx_t t = p8->first_local_tree; t <= p8->last_local_tree; ++t) {
+    sc_array_t *quads = &p8est_tree_array_index (p8->trees, t)->quadrants;
+    for (size_t i = 0; i < quads->elem_count; ++i)
+      static_cast<tmesh_3d::data_t *>
+        (p8est_quadrant_array_index (quads, i)->p.user_data)->refine_count = levels;
+  }
+  for (int i = 0; i < levels; ++i)
+    tmsh.refine (0, 1, 0); // uniform: already balanced
 }
 
 
@@ -2023,6 +2141,76 @@ poisson_boltzmann::refine_surface (ray_cache_t & ray_cache)
       if (any_marked (tmsh, -1, mpicomm))
         tmsh.coarsen (0, 1);
     }
+  }
+}
+
+void
+poisson_boltzmann::adapt_mesh_to_surface (ray_cache_t & ray_cache)
+{
+  int rank;
+  MPI_Comm_rank (mpicomm, &rank);
+
+  std::vector<std::array<double, 3>> pts = ray_cache.surface_points ();
+  const std::size_t n_surf = pts.size ();
+
+  if (refine_atoms == 1)
+    for (std::size_t i = 0; i < charge_atoms.size (); ++i)
+      if (charge_atoms[i] != 0.0)
+        pts.push_back (pos_atoms[i]);
+
+  const double tol = p4esttol * (rr[0] - ll[0]);
+
+  if (rank == 0)
+    std::cout << "  Points: " << n_surf << " surface crossings, "
+              << pts.size () - n_surf << " charged atoms\n";
+
+  // Coarsening first, only while some leaf is above minlevel: -1 on the
+  // leaves above minlevel, 0 on the others, then 0 again on those containing
+  // a point. A family without points has a parent without points, and
+  // balancing only refines.
+  for (int pass = 0; pass < maxlevel; ++pass) {
+    const std::vector<long long> n = cells_per_level (tmsh, mpicomm);
+    if (std::none_of (n.begin () + minlevel + 1, n.end (),
+                      [] (long long c) { return c > 0; }))
+      break;
+    const p4est_gloidx_t before = tmsh.num_global_quadrants ();
+    const long long marked = mark_above (tmsh, minlevel, mpicomm)
+      - set_count_on_found (tmsh, pts, tol, 0, P8EST_QMAXLEVEL + 1, mpicomm);
+    if (marked == 0)
+      break;
+    tmsh.coarsen (0, 1);
+    const p4est_gloidx_t after = tmsh.num_global_quadrants ();
+    if (rank == 0)
+      std::cout << "  Coarsening " << pass << ": " << marked << " cells marked, "
+                << before << " -> " << after << " cells\n";
+    if (after == before)
+      break;
+  }
+
+  // Then the cells containing a point, one level per pass, up to maxlevel.
+  // Only the leaves found are written: after the grid, a coarsen or a refine
+  // no leaf has refine_count > 0 (children get the parent's count - 1).
+  for (int pass = 0; pass < maxlevel; ++pass) {
+    const p4est_gloidx_t before = tmsh.num_global_quadrants ();
+    const long long marked = set_count_on_found (tmsh, pts, tol, 1, maxlevel, mpicomm);
+    if (marked == 0)
+      break;
+    tmsh.refine (0, 1);
+    if (rank == 0)
+      std::cout << "  Refinement " << pass << ": " << marked << " cells marked, "
+                << before << " -> " << tmsh.num_global_quadrants () << " cells\n";
+  }
+
+  std::vector<std::array<double, 3>> ().swap (pts);
+
+  // Cells per level (from the p8est trees: lnodes is rebuilt later, once).
+  const std::vector<long long> n = cells_per_level (tmsh, mpicomm);
+  if (rank == 0) {
+    std::cout << "  Cells per level:";
+    for (std::size_t l = 0; l < n.size (); ++l)
+      if (n[l] > 0)
+        std::cout << "  " << l << ": " << n[l];
+    std::cout << std::endl;
   }
 }
 

@@ -353,6 +353,51 @@ ray_cache_t::broadcast_aligned_surface ()
   aligned_surface.valid = true;
 }
 
+std::vector<std::array<double, 3>>
+ray_cache_t::surface_points () const
+{
+  int rank;
+  MPI_Comm_rank (MPI_COMM_WORLD, &rank);
+
+  std::vector<std::array<double, 3>> pts;
+
+  if (rank == 0) {
+    if (aligned_mode) {
+      std::size_t n = 0;
+      for (const auto & ec : aligned_surface.edge_crossings)
+        n += ec.size ();
+      pts.reserve (n);
+      for (const auto & ec : aligned_surface.edge_crossings)
+        for (const NS::PBEdgeCrossing & c : ec)
+          pts.push_back ({c.point[0], c.point[1], c.point[2]});
+    } else {
+      // Ray keys as in is_in_ns_surf: (y, z) along x, (x, z) along y, (x, y) along z.
+      std::size_t n = 0;
+      for (const auto & r : rays)
+        for (const auto & kv : r)
+          if (kv.second.init)
+            n += kv.second.inters.size ();
+      pts.reserve (n);
+      for (unsigned dir = 0; dir < 3; ++dir)
+        for (const auto & kv : rays[dir]) {
+          if (! kv.second.init)
+            continue;
+          const double k0 = kv.first[0], k1 = kv.first[1];
+          for (double x : kv.second.inters)
+            if (dir == 0)
+              pts.push_back ({x, k0, k1});
+            else if (dir == 1)
+              pts.push_back ({k0, x, k1});
+            else
+              pts.push_back ({k0, k1, x});
+        }
+    }
+  }
+
+  broadcast_vector (pts);
+  return pts;
+}
+
 void
 ray_cache_t::scatter_aligned_surface (tmesh_3d& tmsh)
 {

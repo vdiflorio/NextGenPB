@@ -433,6 +433,7 @@ struct
   int unilevel;
   int outlevel;
   int loc_refinement;
+  int refine_atoms = 0; // 1: also the cells containing a charged atom go to maxlevel
   int mesh_shape;
   int refine_box;
   int rand_center;
@@ -962,11 +963,20 @@ struct
   void
   init_tmesh_with_refine_box_scale ();
 
+  // mesh_shape 4: uniform grid at level levels, without sweeps or lnodes.
+  void
+  init_tmesh_uniform (int levels);
+
   bool
   is_in (const NS::Atom& i, tmesh_3d::quadrant_iterator q);
 
   void
   refine_surface (ray_cache_t & ray_cache);
+
+  // Cells containing a surface crossing (and, with refine_atoms, a charged
+  // atom) to maxlevel, the others coarsened down to minlevel.
+  void
+  adapt_mesh_to_surface (ray_cache_t & ray_cache);
 
   /**
    * Nodal coefficients and quadrant markers from the molecular surface.
