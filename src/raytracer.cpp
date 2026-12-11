@@ -254,6 +254,7 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
   r_c[0] = r_cr[0];
   r_c[1] = r_cr[1];
   r_c[2] = r_cr[2];
+  ns_h = 1.0 / scale;
 }
 
 void
@@ -353,24 +354,36 @@ ray_cache_t::surface_points () const
           pts.push_back ({c.point[0], c.point[1], c.point[2]});
     } else {
       // Ray keys as in is_in_ns_surf: (y, z) along x, (x, z) along y, (x, y) along z.
+      // A grid segment crossed an even number of times has ends of the same
+      // colour (a feature thinner than ns_h): its crossings are left out.
       std::size_t n = 0;
       for (const auto & r : rays)
         for (const auto & kv : r)
           if (kv.second.init)
             n += kv.second.inters.size ();
       pts.reserve (n);
+      std::vector<double> xs;
       for (unsigned dir = 0; dir < 3; ++dir)
         for (const auto & kv : rays[dir]) {
           if (! kv.second.init)
             continue;
           const double k0 = kv.first[0], k1 = kv.first[1];
-          for (double x : kv.second.inters)
-            if (dir == 0)
-              pts.push_back ({x, k0, k1});
-            else if (dir == 1)
-              pts.push_back ({k0, x, k1});
-            else
-              pts.push_back ({k0, k1, x});
+          xs.assign (kv.second.inters.begin (), kv.second.inters.end ());
+          std::sort (xs.begin (), xs.end ());
+          auto segment = [&] (double x) { return std::floor ((x - l_c[dir]) / ns_h); };
+          for (std::size_t i = 0, j; i < xs.size (); i = j) {
+            for (j = i + 1; j < xs.size () && segment (xs[j]) == segment (xs[i]); ++j)
+              ;
+            if ((j - i) % 2 == 0)
+              continue;
+            for (std::size_t m = i; m < j; ++m)
+              if (dir == 0)
+                pts.push_back ({xs[m], k0, k1});
+              else if (dir == 1)
+                pts.push_back ({k0, xs[m], k1});
+              else
+                pts.push_back ({k0, k1, xs[m]});
+          }
         }
     }
   }

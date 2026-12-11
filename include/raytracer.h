@@ -64,6 +64,7 @@ struct
   std::unique_ptr<NS::NanoShaper> ns;
   double l_c[3] = {0, 0, 0};
   double r_c[3] = {0, 0, 0};
+  double ns_h = 0.0; // legacy: NanoShaper grid step 1/scale, rays on l_c + i ns_h
   int num_req_rays[3] = {0, 0, 0};
   std::array<std::set<std::array<double, 2>, map_compare>, 3> rays_list; // rays requested on this rank, cast by fill_cache
   bool data_freed = false;
@@ -93,7 +94,9 @@ struct
   scatter_aligned_surface (tmesh_3d& tmsh);
 
   // Surface crossings of the grid lines, collected on rank 0 and sent to all
-  // ranks: aligned from edge_crossings, legacy from the rays of colourGrid.
+  // ranks: aligned from edge_crossings, legacy from the rays of colourGrid,
+  // only on the grid segments with an odd number of crossings (end colours
+  // differ), as the aligned marching cubes.
   std::vector<std::array<double, 3>>
   surface_points () const;
 

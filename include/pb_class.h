@@ -967,12 +967,6 @@ struct
   void
   init_tmesh_uniform (int levels);
 
-  bool
-  is_in (const NS::Atom& i, tmesh_3d::quadrant_iterator q);
-
-  void
-  refine_surface (ray_cache_t & ray_cache);
-
   // Cells containing a surface crossing (and, with refine_atoms, a charged
   // atom) to maxlevel, the others coarsened down to minlevel.
   void

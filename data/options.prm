@@ -32,8 +32,10 @@ name_pqr    = output.pqr
 #   2 = box x1..x2, y1..y2, z1..z2 with 2^unilevel cells per side
 #   3 = like 0, plus a focusing box of n_grid cells of side 1/scale around
 #       (cx_foc, cy_foc, cz_foc)
-#   4 = like 0, but the cells of side 1/scale_max are only at the molecular
-#       surface; away from it they grow up to 1/scale_min
+#   4 = cubic domain where the molecule fills less than perfil2 of the side,
+#       uniform cells of side 1/scale_min; then the cells at the molecular
+#       surface are refined down to side 1/scale_max (as loc_refinement = 1;
+#       maxlevel and minlevel are computed from scale_max and scale_min)
 #   5 = cube of side lato centred on the molecule, made of num_trees_x^3 trees
 #       of 2^unilevel cells per side (num_trees_y and num_trees_z are not used)
 mesh_shape = 0
@@ -60,11 +62,16 @@ n_grid  = 10                # cells of side 1/scale per side of the focusing box
 unilevel  = 6               # mesh_shape 1, 2 and 5
 outlevel  = 1               # minimum level everywhere (mesh_shape 0, 1 and 2)
 
-# loc_refinement = 1: refine the cells crossed by the molecular surface up to
-# maxlevel and coarsen the others down to minlevel. With the aligned coupling
-# the cells of level maxlevel must have side 1/scale: finer cells are off the
-# NanoShaper grid and stop the run.
+# loc_refinement = 1: the cells that contain an intersection with the molecular
+# surface are refined up to maxlevel (an intersection on a face, edge or vertex
+# refines all the cells that share it), the others are coarsened down to
+# minlevel; the mesh is 2:1 balanced across faces and edges. With the aligned
+# coupling the cells of level maxlevel must have side 1/scale: finer cells are
+# off the NanoShaper grid and stop the run.
+# refine_atoms (with loc_refinement = 1 or mesh_shape 4): 0 = surface only,
+# 1 = also the cells that contain the centre of a charged atom go to maxlevel.
 # loc_refinement = 0
+# refine_atoms = 0
 # maxlevel = 9
 # minlevel = 3
 
