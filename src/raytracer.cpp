@@ -27,6 +27,9 @@
 #include <string>
 #include <unordered_set>
 #include <tmesh_3d.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace
 {
@@ -347,8 +350,14 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
   r_c[2] = r_cr[2];
 
   // Aligned mode does not use NanoShaper after this point: free its grids.
-  if (aligned_mode)
+  if (aligned_mode) {
     ns.reset ();
+#ifdef __GLIBC__
+    // glibc keeps the freed NS blocks in the heap (H1N1: 6-7 GB on rank 0
+    // for the whole run): give them back to the system.
+    malloc_trim (0);
+#endif
+  }
 }
 
 std::vector<std::array<double, 3>>

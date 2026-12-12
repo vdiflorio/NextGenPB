@@ -22,6 +22,9 @@
 #include "pb_class.h"
 #include "readpdb.h"
 #include "vtk_class.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 double crossings_t::start[3] = {0., 0., 0.};
 double crossings_t::end[3] = {0., 0., 0.};
@@ -202,8 +205,12 @@ main (int argc, char **argv)
   TOC ("create element markers");
 
   // Legacy coupling only: in aligned mode ns is already freed.
-  if (rank == 0 && ray_cache.ns)
+  if (rank == 0 && ray_cache.ns) {
     ray_cache.ns->clean ();
+#ifdef __GLIBC__
+    malloc_trim (0);  // as after ns.reset () in aligned mode
+#endif
+  }
 
   TIC ();
   pb.build_surface_table (ray_cache);
