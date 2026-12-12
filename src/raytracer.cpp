@@ -20,7 +20,11 @@
 #include "raytracer.h"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
 #include <unordered_set>
 #include <tmesh_3d.h>
 
@@ -70,6 +74,18 @@ void broadcast_vector (std::vector<T>& data)
 
   if (size != 0)
     MPI_Bcast (data.data (), static_cast<int> (size * sizeof (T)), MPI_BYTE, 0, MPI_COMM_WORLD);
+}
+
+// NanoShaper::setConfig<double> stores the value with the default ostream
+// precision (6 significant digits): a box corner at -489.5185 becomes -489.519
+// and the NS lattice moves 0.0005 AA off the PB nodes. Box and scale are passed
+// as strings with max_digits10 digits, which CONFIG->read<double> reads back
+// exactly.
+std::string full_precision (double v)
+{
+  std::ostringstream os;
+  os << std::setprecision (std::numeric_limits<double>::max_digits10) << v;
+  return os.str ();
 }
 }
 
@@ -224,7 +240,7 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
                                       double* l_cr, double* r_cr, double scale, const std::string* configFile)
 {
   ns = std::make_unique<NS::NanoShaper> (atoms, surf_type, surf_param, stern_layer, num_threads,configFile);
-  ns->setConfig<double> ("Grid_scale", scale);
+  ns->setConfig<std::string> ("Grid_scale", full_precision (scale));
   ns->setConfig<bool> ("Accurate_Triangulation",true);
   ns->setConfig<double> ("Self_Intersections_Grid_Coefficient", 1.5);
 
@@ -232,13 +248,13 @@ ray_cache_t::init_analytical_surf_ns (const std::vector<NS::Atom> & atoms, const
 
   ns->setConfig<bool> ("PB_grid_mode",true);
 
-  ns->setConfig<double> ("xmin",l_cr[0]);
-  ns->setConfig<double> ("ymin",l_cr[1]);
-  ns->setConfig<double> ("zmin",l_cr[2]);
+  ns->setConfig<std::string> ("xmin", full_precision (l_cr[0]));
+  ns->setConfig<std::string> ("ymin", full_precision (l_cr[1]));
+  ns->setConfig<std::string> ("zmin", full_precision (l_cr[2]));
 
-  ns->setConfig<double> ("xmax",r_cr[0]);
-  ns->setConfig<double> ("ymax",r_cr[1]);
-  ns->setConfig<double> ("zmax",r_cr[2]);
+  ns->setConfig<std::string> ("xmax", full_precision (r_cr[0]));
+  ns->setConfig<std::string> ("ymax", full_precision (r_cr[1]));
+  ns->setConfig<std::string> ("zmax", full_precision (r_cr[2]));
   ns->buildAnalyticalSurface ();
 
   // colourGrid stores the ray crossings only with this set
@@ -264,7 +280,7 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
                                       bool do_triangulate, bool cavity_fill, double cavity_vol)
 {
   ns = std::make_unique<NS::NanoShaper> (atoms, surf_type, surf_param, stern_layer, num_threads, configFile);
-  ns->setConfig<double> ("Grid_scale", scale);
+  ns->setConfig<std::string> ("Grid_scale", full_precision (scale));
   ns->setConfig<bool> ("Accurate_Triangulation", true);
   ns->setConfig<double> ("Self_Intersections_Grid_Coefficient", 1.5);
   ns->setConfig<bool> ("Build_epsilon_maps", true);
@@ -280,12 +296,12 @@ ray_cache_t::init_aligned_surface_ns (const std::vector<NS::Atom> & atoms, const
   // its grid points: shifting the box up by hside puts it on the PB nodes
   // l_cr + i h. vertex_colors and edge_crossings are indexed on this lattice.
   const double hside = 0.5 / scale;
-  ns->setConfig<double> ("xmin", l_cr[0] + hside);
-  ns->setConfig<double> ("ymin", l_cr[1] + hside);
-  ns->setConfig<double> ("zmin", l_cr[2] + hside);
-  ns->setConfig<double> ("xmax", r_cr[0] + hside);
-  ns->setConfig<double> ("ymax", r_cr[1] + hside);
-  ns->setConfig<double> ("zmax", r_cr[2] + hside);
+  ns->setConfig<std::string> ("xmin", full_precision (l_cr[0] + hside));
+  ns->setConfig<std::string> ("ymin", full_precision (l_cr[1] + hside));
+  ns->setConfig<std::string> ("zmin", full_precision (l_cr[2] + hside));
+  ns->setConfig<std::string> ("xmax", full_precision (r_cr[0] + hside));
+  ns->setConfig<std::string> ("ymax", full_precision (r_cr[1] + hside));
+  ns->setConfig<std::string> ("zmax", full_precision (r_cr[2] + hside));
 
   // No smoothing: the triangulation shares its vertices with edge_crossings,
   // and smoothing would move them off the surface crossings.
