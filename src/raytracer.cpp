@@ -75,8 +75,21 @@ void broadcast_vector (std::vector<T>& data)
   MPI_Bcast (&size, 1, MPI_UINT64_T, 0, MPI_COMM_WORLD);
   data.resize (static_cast<size_t> (size));
 
-  if (size != 0)
-    MPI_Bcast (data.data (), static_cast<int> (size * sizeof (T)), MPI_BYTE, 0, MPI_COMM_WORLD);
+  if (size == 0)
+    return;
+
+  // Count in elements of a contiguous type, not in bytes: an int count of
+  // bytes overflows at 2 GiB (89.5 M surface points).
+  if (size > static_cast<uint64_t> (std::numeric_limits<int>::max ())) {
+    std::cerr << "broadcast_vector: too many elements (" << size << ")" << std::endl;
+    MPI_Abort (MPI_COMM_WORLD, 1);
+  }
+
+  MPI_Datatype elem_t;
+  MPI_Type_contiguous (static_cast<int> (sizeof (T)), MPI_BYTE, &elem_t);
+  MPI_Type_commit (&elem_t);
+  MPI_Bcast (data.data (), static_cast<int> (size), elem_t, 0, MPI_COMM_WORLD);
+  MPI_Type_free (&elem_t);
 }
 
 // NanoShaper::setConfig<double> stores the value with the default ostream
