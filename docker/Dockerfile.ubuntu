@@ -121,6 +121,7 @@ RUN wget https://github.com/carlodefalco/bimpp/archive/refs/tags/${BIMPP_VERSION
         --with-p4est-home=/usr/lib/${MULTIARCH} \
         --with-lis-home=/opt/lis \
         --with-mumps-home=/usr/lib/${MULTIARCH} \
+        --disable-3d-interpolation \
         F77=mpif90 CXX=mpicxx MPICC=mpicc CC=mpicc \
         --with-mumps-extra-libs="-L/usr/lib -L/usr/lib/${MULTIARCH} -lscotch -lmpi \
             -lmpi_usempif08 -lmpi_usempi_ignore_tkr -lmpi_mpifh -lmpi -lopenblas -lgfortran" && \

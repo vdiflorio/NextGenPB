@@ -140,6 +140,7 @@ RUN ../configure --prefix=/opt/bimpp/ \
                  --with-p4est-home=/opt/p4est \
                  --with-lis-home=/opt/lis \
                  --with-mumps-home=/usr/lib64 \
+                 --disable-3d-interpolation \
 F77=mpif90 CXX=mpicxx MPICC=mpicc CC=mpicc \
 --with-mumps-extra-libs="-L/usr/lib64 -L/opt/openmpi/lib -L/usr/lib64/lib -lscotch -lmpi \
  -lmpi_usempif08 -lmpi_usempi_ignore_tkr -lmpi_mpifh -lmpi -lopenblas  -lgfortran"
