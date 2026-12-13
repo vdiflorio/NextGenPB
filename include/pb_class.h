@@ -537,8 +537,10 @@ struct
 
   std::vector<int> border_quad;
 
-  // Surface table: one entry per border_quad cell, per-edge data only for
-  // crossed edges (the others have fraction 0.5).
+  // Surface table: one entry per border_quad cell, per-edge data for crossed
+  // edges and for the edges of the cell's triangles and fluxes without a
+  // crossing (fraction 0.5, normal from the triangles); the others have
+  // fraction 0.5.
   bool surf_table_built = false;
   std::vector<uint16_t> surf_found;
   std::vector<uint32_t> surf_first;

@@ -3634,8 +3634,10 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
     const int s = surface_slot (border_index (quadrant->get_forest_quad_idx ()), edge);
     frac = 0.5;
 
-    if (s < 0)
+    if (s < 0) {
+      norm = {0.0, 0.0, 0.0};
       return false;
+    }
 
     norm = surf_normal[s];
     frac = surf_frac[s];
@@ -3721,6 +3723,15 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
       MPI_Abort (mpicomm, 1);
     }
 
+  int rank;
+  MPI_Comm_rank (mpicomm, &rank);
+
+  // As in energy_pot_field: hanging nodes averaged over their parents.
+  const double eps_out = 4.0 * pi * e_0 * e_out * kb * T * Angs / (e * e);
+  const bool refined = (loc_refinement == 1 || mesh_shape > 2
+                        || (mesh_shape == 2 && refine_box == 1));
+  long long n_nocross = 0, n_fluxonly = 0, n_axis = 0;
+
   surf_table_built = false;
   surf_found.assign (border_quad.size (), 0);
   surf_first.assign (border_quad.size () + 1, 0);
@@ -3740,27 +3751,99 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
     }
 
     const std::array<double,12> fr = cube_fraction_intersection (quadrant, ray_cache);
+    std::array<std::array<double,3>,12> nrm;
+    unsigned found = 0;
 
     for (int e = 0; e < 12; ++e) {
-      std::array<double,3> N = {0.0, 0.0, 0.0};
+      nrm[e] = {0.0, 0.0, 0.0};
       double f;
-      const bool found = normal_intersection (quadrant, ray_cache, e, N, f);
+      const bool ok = normal_intersection (quadrant, ray_cache, e, nrm[e], f);
 
-      if (std::memcmp (&f, &fr[e], sizeof (double)) != 0 || (!found && f != 0.5)) {
+      if (std::memcmp (&f, &fr[e], sizeof (double)) != 0 || (!ok && f != 0.5)) {
         std::cerr << "build_surface_table: fraction mismatch, quadrant "
                   << border_quad[c] << " edge " << e << std::endl;
         MPI_Abort (mpicomm, 1);
       }
 
-      if (!found)
+      if (ok)
+        found |= 1u << e;
+    }
+
+    // Edges of the cell's triangles and fluxes without a crossing (NanoShaper
+    // puts its MC vertex at the midpoint): fraction 0.5, normal = mean of the
+    // analytic normals of the other vertices of the triangles through the edge.
+    std::array<double,8> ce;
+
+    for (int i = 0; i < 8; ++i)
+      if (refined && quadrant->is_hanging (i)) {
+        ce[i] = 0.0;
+
+        for (int j = 0; j < quadrant->num_parents (i); ++j)
+          ce[i] += (*epsilon_nodes)[quadrant->gparent (j, i)] / quadrant->num_parents (i);
+      } else
+        ce[i] = (*epsilon_nodes)[quadrant->gt (i)];
+
+    std::array<std::array<int,3>,5> tri;
+    const int cubeindex = refined ? classifyCube (quadrant, eps_out)
+                                  : classifyCube_fast (quadrant, eps_out);
+    const int ntri = cubeindex < 0 ? 0 : getTriangles (cubeindex, tri);
+    unsigned in_tri = 0, in_flux = 0;
+
+    for (int t = 0; t < ntri; ++t)
+      for (int k = 0; k < 3; ++k)
+        in_tri |= 1u << tri[t][k];
+
+    for (int e = 0; e < 12; ++e)
+      if (ce[edge2nodes[2*e]] != ce[edge2nodes[2*e+1]])
+        in_flux |= 1u << e;
+
+    const unsigned missing = (in_tri | in_flux) & ~found;
+
+    for (int e = 0; e < 12; ++e) {
+      if (!(missing & (1u << e)))
+        continue;
+
+      std::array<double,3> m = {0.0, 0.0, 0.0};
+
+      for (int t = 0; t < ntri; ++t)
+        if (tri[t][0] == e || tri[t][1] == e || tri[t][2] == e)
+          for (int k = 0; k < 3; ++k)
+            if (found & (1u << tri[t][k]))
+              for (int d = 0; d < 3; ++d)
+                m[d] += nrm[tri[t][k]][d];
+
+      const double mm = std::sqrt (m[0]*m[0] + m[1]*m[1] + m[2]*m[2]);
+
+      if (mm > 1.e-6) {
+        for (int d = 0; d < 3; ++d)
+          nrm[e][d] = m[d] / mm;
+      } else {
+        // edge axis, towards the end with epsilon closer to eps_out (solvent)
+        const int i1 = edge2nodes[2*e], i2 = edge2nodes[2*e+1];
+        nrm[e][edge_axis[e]] =
+          std::fabs (ce[i2] - eps_out) < std::fabs (ce[i1] - eps_out) ? 1.0 : -1.0;
+        ++n_axis;
+      }
+
+      ++n_nocross;
+      n_fluxonly += (in_tri & (1u << e)) ? 0 : 1;
+    }
+
+    for (int e = 0; e < 12; ++e) {
+      if (!((found | missing) & (1u << e)))
         continue;
 
       surf_found[c] |= static_cast<uint16_t> (1u << e);
-      surf_frac.push_back (f);
-      surf_normal.push_back (N);
+      surf_frac.push_back (fr[e]);   // 0.5 where missing: checked above
+      surf_normal.push_back (nrm[e]);
 
       // OFF vertex of the crossing, aligned mode only.
       if (ray_cache.aligned_mode) {
+        if (!(found & (1u << e))) {
+          surf_vidx.push_back (-1);
+          continue;
+        }
+
         const int axis = edge_axis[e];
         const int i1 = edge2nodes[2*e], i2 = edge2nodes[2*e+1];
         const double x1 = quadrant->p (axis, i1), x2 = quadrant->p (axis, i2);
@@ -3782,6 +3865,14 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
   surf_normal.shrink_to_fit ();
   surf_vidx.shrink_to_fit ();
   surf_table_built = true;
+
+  long long loc[3] = {n_nocross, n_fluxonly, n_axis}, glob[3] = {0, 0, 0};
+  MPI_Reduce (loc, glob, 3, MPI_LONG_LONG, MPI_SUM, 0, mpicomm);
+
+  if (rank == 0)
+    std::cout << "Surface table: " << glob[0] << " edges without a crossing (fraction 0.5), "
+              << glob[1] << " of them flux only, " << glob[2]
+              << " with the edge axis as normal\n";
 }
 
 int
@@ -4158,7 +4249,7 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
   double charge_pol = 0.0, first_int = 0.0, second_int = 0.0;
 
   std::array<double,3> h{0}, area_h{0};
-  std::array<double,3> V, N;
+  std::array<double,3> V, N = {0.0, 0.0, 0.0};
   std::array<double,8> tmp_eps, tmp_phi;
   std::vector<int> edg, fl_dir;
   std::array<std::array<double,3>,3> vert_triangles, norms_vert;
@@ -5098,7 +5189,7 @@ poisson_boltzmann::write_potential_on_surface (ray_cache_t & ray_cache)
   const double k2 = 2.0 * C_0 * Angs * Angs * e * e / (e_0 * e_out * kb * T);
   const double k = std::sqrt (k2);
 
-  std::array<double, 3> V, N, h, area_h;
+  std::array<double, 3> V, N = {0.0, 0.0, 0.0}, h, area_h;
   std::array<double, 8> tmp_eps, tmp_phi;
   std::vector<int> edg, fl_dir;
   std::array<std::array<double, 3>, 3> vert_triangles, norms_vert;
@@ -5303,7 +5394,7 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
         const int axis = edge_axis[e];
         const int i1   = edge2nodes[2*e], i2 = edge2nodes[2*e+1];
 
-        std::array<double,3> N;
+        std::array<double,3> N = {0.0, 0.0, 0.0};
         double frac;
         normal_intersection (quadrant, ray_cache, e, N, frac);
         std::array<double,3> V = {quadrant->p (0,i1), quadrant->p (1,i1), quadrant->p (2,i1)};
@@ -5890,7 +5981,7 @@ poisson_boltzmann::write_dataset (ray_cache_t & ray_cache)
   const double eps_in  = 4.0 * pi * e_0 * e_in  * kb * T * Angs / (e * e);
   const double eps_out = 4.0 * pi * e_0 * e_out * kb * T * Angs / (e * e);
 
-  std::array<double, 3> N;
+  std::array<double, 3> N = {0.0, 0.0, 0.0};
   std::array<double, 3> V;
   std::array<double, 3> h;
   std::array<double, 8> tmp_eps;
