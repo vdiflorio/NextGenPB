@@ -135,15 +135,14 @@ main (int argc, char **argv)
     std::cout << "\n============ [ Building Grid ] =============\n";
   }
 
-  if (pb.mesh_shape == 4) {
+  if (pb.mesh_shape == 4)
     pb.init_tmesh_uniform (pb.outlevel); // outlevel = minlevel
-  } else if (pb.mesh_shape == 0 || pb.refine_box == 1) {
-    pb.init_tmesh_with_refine_scale();
-  } else if (pb.mesh_shape == 3) {
-    pb.init_tmesh_with_refine_box_scale();
-  } else {
-    pb.init_tmesh();
-  }
+  else if (pb.mesh_shape == 0 || pb.refine_box == 1)
+    pb.init_tmesh_box (pb.l_c, pb.r_c);
+  else if (pb.mesh_shape == 3)
+    pb.init_tmesh_box (pb.l_box, pb.r_box);
+  else
+    pb.init_tmesh_uniform (pb.unilevel);
 
   // Cells per rank and in total; with_nodes also the nodes, which builds
   // lnodes if the mesh has none (collective: all ranks count first).

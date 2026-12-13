@@ -1749,14 +1749,68 @@ namespace
                    MPI_LONG_LONG, MPI_SUM, comm);
     return glob;
   }
-}
 
-void
-poisson_boltzmann::init_tmesh ()
-{
-  for (auto i = 0; i < unilevel; ++i) {
-    tmsh.set_refine_marker (uniform_refinement);
-    tmsh.refine (0, 1);
+  // True if the box passes can mark "a vertex in the closed box l..r"
+  // instead of "a non-hanging vertex in the box" (same cells in every pass):
+  // one tree, no box face within 1e-6 cells of a plane of the level-maxlev
+  // grid, and every side of the box containing a plane of the level-minlev
+  // grid. Then a hanging vertex in the box would make the coarser neighbour
+  // have a vertex in the box, and it would have been refined a pass before.
+  bool
+  box_without_sweep (p8est_t *p8, const double *l, const double *r,
+                     int minlev, int maxlev)
+  {
+    if (p8->connectivity->num_trees != 1)
+      return false;
+    double lo[3], hi[3];
+    p8est_qcoord_to_vertex (p8->connectivity, 0, 0, 0, 0, lo);
+    p8est_qcoord_to_vertex (p8->connectivity, 0, P8EST_ROOT_LEN,
+                            P8EST_ROOT_LEN, P8EST_ROOT_LEN, hi);
+    for (int i = 0; i < 3; ++i) {
+      const double nmax = std::ldexp (1.0, maxlev) / (hi[i] - lo[i]);
+      const double ta = (l[i] - lo[i]) * nmax, tb = (r[i] - lo[i]) * nmax;
+      if (std::fabs (ta - std::round (ta)) < 1.0e-6
+          || std::fabs (tb - std::round (tb)) < 1.0e-6)
+        return false;
+      const double nmin = std::ldexp (1.0, minlev) / (hi[i] - lo[i]);
+      if (std::ceil ((l[i] - lo[i]) * nmin) > std::floor ((r[i] - lo[i]) * nmin))
+        return false;
+    }
+    return true;
+  }
+
+  // refine_count = 1 on the local leaves below maxlev with a vertex in the
+  // closed box l..r, coordinates as bim++ computes them
+  // (quadrant_t::update); the other leaves keep their count, as with
+  // set_refine_marker. True if some rank marked a leaf.
+  bool
+  mark_box (p8est_t *p8, const double *l, const double *r, int maxlev,
+            MPI_Comm comm)
+  {
+    int loc = 0;
+    for (p4est_topidx_t t = p8->first_local_tree; t <= p8->last_local_tree; ++t) {
+      sc_array_t *quads = &p8est_tree_array_index (p8->trees, t)->quadrants;
+      for (size_t i = 0; i < quads->elem_count; ++i) {
+        p8est_quadrant_t *q = p8est_quadrant_array_index (quads, i);
+        if (q->level >= maxlev)
+          continue;
+        for (int c = 0; c < 8; ++c) {
+          p8est_quadrant_t node;
+          double v[3];
+          p8est_quadrant_corner_node (q, c, &node);
+          p8est_qcoord_to_vertex (p8->connectivity, t, node.x, node.y, node.z, v);
+          if (v[0] >= l[0] && v[0] <= r[0] && v[1] >= l[1] && v[1] <= r[1]
+              && v[2] >= l[2] && v[2] <= r[2]) {
+            static_cast<tmesh_3d::data_t *> (q->p.user_data)->refine_count = 1;
+            loc = 1;
+            break;
+          }
+        }
+      }
+    }
+    int glob = 0;
+    MPI_Allreduce (&loc, &glob, 1, MPI_INT, MPI_LOR, comm);
+    return glob != 0;
   }
 }
 
@@ -1778,88 +1832,35 @@ poisson_boltzmann::init_tmesh_uniform (int levels)
 
 
 void
-poisson_boltzmann::init_tmesh_with_refine_scale ()
+poisson_boltzmann::init_tmesh_box (const double *l, const double *r)
 {
+  init_tmesh_uniform (outlevel);
+  if (outlevel >= scale_level)
+    return;
 
-  for (auto i = 0; i < outlevel; ++i) {
-    tmsh.set_refine_marker (uniform_refinement);
-    tmsh.refine (0, 1);
-  }
-
-  auto refinement = [this]
-  (tmesh_3d::quadrant_iterator q) -> int {
-    int currentlevel = static_cast<int> (q->the_quadrant->level);
-    int retval = 0;
-    double x1, y1, z1;
-
-    if (currentlevel >= this->scale_level)
-      retval = 0;
-    else {
-      for (int ii = 0; ii < 8; ++ii) {
-        if (! q->is_hanging (ii)) {
-          x1 = q -> p (0, ii);
-          y1 = q -> p (1, ii);
-          z1 = q -> p (2, ii);
-
-          if ( (x1 >= this->l_c[0]) && (x1 <= this->r_c[0])
-               && (y1 >= this->l_c[1]) && (y1 <= this->r_c[1])
-               && (z1 >= this->l_c[2]) && (z1 <= this->r_c[2])) {
-            retval = 1;
-            break;
-          }
-        }
-      }
+  if (box_without_sweep (tmsh.p8est, l, r, outlevel, scale_level)) {
+    for (int i = 0; i < scale_level; ++i) {
+      if (! mark_box (tmsh.p8est, l, r, scale_level, mpicomm))
+        break;
+      tmsh.refine (0, 1);
     }
-    return (retval);
-  };
-  for (auto i = 0; i < scale_level; ++i) {
-    tmsh.set_refine_marker (refinement);
-    if (! any_marked (tmsh, 1, mpicomm))
-      break; // later passes would mark the same unchanged mesh
-    tmsh.refine (0, 1);
-  }
-  
-}
-
-
-void
-poisson_boltzmann::init_tmesh_with_refine_box_scale ()
-{
-
-  for (auto i = 0; i < outlevel; ++i) {
-    tmsh.set_refine_marker (uniform_refinement);
-    tmsh.refine (0, 1);
+    return;
   }
 
-  auto refinement = [this]
-  (tmesh_3d::quadrant_iterator q) -> int {
-    int currentlevel = static_cast<int> (q->the_quadrant->level);
-    int retval = 0;
-    double x1, y1, z1;
-
-    if (currentlevel >= this->scale_level)
-      retval = 0;
-    else {
-      for (int ii = 0; ii < 8; ++ii) {
-        if (! q->is_hanging (ii)) {
-          x1 = q -> p (0, ii);
-          y1 = q -> p (1, ii);
-          z1 = q -> p (2, ii);
-
-          if ( (x1 >= this->l_box[0]) && (x1 <= this->r_box[0])
-               && (y1 >= this->l_box[1]) && (y1 <= this->r_box[1])
-               && (z1 >= this->l_box[2]) && (z1 <= this->r_box[2])) {
-            retval = 1;
-            break;
-          }
-        }
-      }
-    }
-
-    return (retval);
+  // Box face on a grid plane, a side without a plane of level outlevel, or
+  // more trees: "non-hanging" needs lnodes, built by the bim++ sweep.
+  auto refinement = [this, l, r] (tmesh_3d::quadrant_iterator q) -> int {
+    if (static_cast<int> (q->the_quadrant->level) >= this->scale_level)
+      return 0;
+    for (int ii = 0; ii < 8; ++ii)
+      if (! q->is_hanging (ii)
+          && q->p (0, ii) >= l[0] && q->p (0, ii) <= r[0]
+          && q->p (1, ii) >= l[1] && q->p (1, ii) <= r[1]
+          && q->p (2, ii) >= l[2] && q->p (2, ii) <= r[2])
+        return 1;
+    return 0;
   };
-
-  for (auto i = 0; i < scale_level; ++i) {
+  for (int i = 0; i < scale_level; ++i) {
     tmsh.set_refine_marker (refinement);
     if (! any_marked (tmsh, 1, mpicomm))
       break; // later passes would mark the same unchanged mesh

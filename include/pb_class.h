@@ -907,13 +907,6 @@ struct
   double
   is_in_ns_surf (ray_cache_t & ray_cache, double x, double y, double z, int dir);
 
-  static int
-  uniform_refinement (tmesh_3d::quadrant_iterator quadrant)
-  {
-    return 1;
-  }
-
-
   void
   create_mesh ();
 
@@ -956,18 +949,15 @@ struct
   void
   write_potential_on_atoms_fast ();
 
-  void
-  init_tmesh ();
-
-  void
-  init_tmesh_with_refine_scale ();
-
-  void
-  init_tmesh_with_refine_box_scale ();
-
-  // mesh_shape 4: uniform grid at level levels, without sweeps or lnodes.
+  // Uniform grid at level levels, without sweeps or lnodes.
   void
   init_tmesh_uniform (int levels);
+
+  // Uniform grid at outlevel, then the cells below scale_level with a vertex
+  // in the closed box l..r refined, one level per pass (mesh_shape 0 and 3,
+  // refine_box = 1).
+  void
+  init_tmesh_box (const double *l, const double *r);
 
   // Cells containing a surface crossing (and, with refine_atoms, a charged
   // atom) to maxlevel, the others coarsened down to minlevel.
