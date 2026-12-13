@@ -4102,7 +4102,7 @@ poisson_boltzmann::getTriangles (int cubeindex,
 //  its normal flux. Three summable terms at each atom (self term excluded):
 //    level 1: c = direct Coulomb, p = polarization
 //    level 2: i = ionic
-//  The ionic term is the only expensive one (atoms x surface triangles).
+//  Cost: one loop over the atoms per surface crossing, for both terms.
 //
 //  Options:
 //    calc_potential_terms (P), calc_field_terms (F): pot_field.dat columns.
@@ -4255,79 +4255,10 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
   std::array<std::array<double,3>,3> vert_triangles, norms_vert;
   std::array<double,3> phi_sup;
 
-  // Per-atom kernels. The optional outputs are compile-time switches
-  // (if constexpr): runtime branches in these loops prevent vectorization.
+  // Compile-time switches of the optional outputs (if constexpr): runtime
+  // branches in the atom loop prevent vectorization.
   const std::true_type yes;
   const std::false_type no;
-
-  // Polarization: one flux element tmp_flux at V. Returns sum_a q_a tmp_flux / r_a.
-  auto flux_kernel = [&] (auto pot, auto field, const std::array<double,3> &V,
-                          double tmp_flux) {
-    double acc = 0.0;
-
-    for (size_t ia = 0; ia < num_atoms; ++ia) {
-      const std::array<double,3> &ra = r_at[ia];
-      const double dx = ra[0] - V[0];
-      const double dy = ra[1] - V[1];
-      const double dz = ra[2] - V[2];
-      const double r = std::sqrt (dx * dx + dy * dy + dz * dz);
-      const double qflux = tmp_flux / r;
-
-      acc += q_at[ia] * qflux;
-
-      if constexpr (decltype (pot)::value)
-        phi_p[ia] += qflux * constant_pol;
-
-      if constexpr (decltype (field)::value) {
-        const double c = tmp_flux * constant_pol / (r * r * r);
-        field_px[ia] += dx * c;
-        field_py[ia] += dy * c;
-        field_pz[ia] += dz * c;
-      }
-    }
-
-    return acc;
-  };
-
-  // Ionic: one surface triangle (vertex quadrature). Returns sum_a q_a dphi_a.
-  auto tri_kernel = [&] (auto pot, auto field,
-                         const std::array<std::array<double,3>,3> &vt,
-                         const std::array<std::array<double,3>,3> &nt,
-                         const std::array<double,3> &ps, double area) {
-    double acc = 0.0;
-
-    for (size_t ia = 0; ia < num_atoms; ++ia) {
-      const std::array<double,3> &ra = r_at[ia];
-
-      for (int kk = 0; kk < 3; ++kk) {
-        const std::array<double,3> dv = {vt[kk][0] - ra[0],
-                                         vt[kk][1] - ra[1],
-                                         vt[kk][2] - ra[2]
-                                        };
-        const double r2 = dv[0]*dv[0] + dv[1]*dv[1] + dv[2]*dv[2];
-        const double r = std::sqrt (r2);
-        const double inv_r3 = 1.0 / (r2 * r);
-        const std::array<double,3> &nv = nt[kk];
-        const double dot = dv[0]*nv[0] + dv[1]*nv[1] + dv[2]*nv[2];
-        const double factor = ps[kk] * inv_4pi * area / 3.0;
-        const double dphi = factor * dot * inv_r3;
-
-        acc += q_at[ia] * dphi;
-
-        if constexpr (decltype (pot)::value)
-          phi_i[ia] += dphi;
-
-        if constexpr (decltype (field)::value) {
-          const double inv_r5 = inv_r3 / r2;
-          field_ix[ia] += factor * (-3 * dv[0] * inv_r5 * dot + nv[0] * inv_r3);
-          field_iy[ia] += factor * (-3 * dv[1] * inv_r5 * dot + nv[1] * inv_r3);
-          field_iz[ia] += factor * (-3 * dv[2] * inv_r5 * dot + nv[2] * inv_r3);
-        }
-      }
-    }
-
-    return acc;
-  };
 
   auto quadrant = this->tmsh.begin_quadrant_sweep ();
 
@@ -4336,6 +4267,44 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
       h[d] = quadrant->p (d, 7) - quadrant->p (d, 0);
 
     area_h = {h[1]*h[2]/h[0]*0.25, h[0]*h[2]/h[1]*0.25, h[0]*h[1]/h[2]*0.25};
+  };
+
+  // Weights summed per surface crossing (edge keyed by the ids of its end
+  // nodes, hanging nodes included, as in write_ns_vert_potential): the up to
+  // 4 cells sharing an edge and the triangles sharing a vertex give a single
+  // atom loop. Both kernels are linear in them: flux weight wf, ionic vector
+  // w = sum (phi0 area / (12 pi)) n.
+  struct AKey { long long a, b;
+    bool operator== (const AKey& o) const { return a == o.a && b == o.b; } };
+  struct AHash { size_t operator() (const AKey& k) const {
+    size_t hh = std::hash<long long> () (k.a);
+    hh ^= std::hash<long long> () (k.b) + 0x9e3779b97f4a7c15ULL + (hh<<6) + (hh>>2);
+    return hh; } };
+  struct Agg { std::array<double,3> V; double wf; std::array<double,3> w; };
+  std::unordered_map<AKey, Agg, AHash> agg;
+
+  auto node_id = [&] (int i) -> long long {
+    if (!quadrant->is_hanging (i))
+      return quadrant->gt (i);
+
+    const int n = quadrant->num_parents (i);
+    int j0 = 0;
+
+    for (int j = 1; j < n; ++j)
+      if (quadrant->gparent (j, i) < quadrant->gparent (j0, i))
+        j0 = j;
+
+    const long long a = quadrant->gparent (j0, i);
+    const long long b = quadrant->gparent (n - 1 - j0, i);
+    return -1 - ((a << 31) | b);
+  };
+
+  auto agg_at = [&] (int edge, const std::array<double,3> &VV) -> Agg & {
+    const long long a = node_id (edge2nodes[2 * edge]), b = node_id (edge2nodes[2 * edge + 1]);
+    auto ins = agg.try_emplace (AKey {std::min (a, b), std::max (a, b)});
+    if (ins.second)
+      ins.first->second = Agg {VV, 0.0, {0.0, 0.0, 0.0}};
+    return ins.first->second;
   };
 
   // Uniform mesh: all border quadrants have the same size, set it once.
@@ -4372,13 +4341,7 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
         * fl_dir[ip] * area_h[axis];
 
       charge_pol += tmp_flux;
-
-      if (!write_file)
-        first_int += flux_kernel (no, no, V, tmp_flux);
-      else if (!field_p)
-        first_int += flux_kernel (yes, no, V, tmp_flux);
-      else
-        first_int += flux_kernel (yes, yes, V, tmp_flux);
+      agg_at (edge, V).wf += tmp_flux;
     }
 
     if (!ionic)
@@ -4410,14 +4373,89 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
 
       const double area = areaTriangle (vert_triangles);
 
-      if (!pot_i)
-        second_int += tri_kernel (no, no, vert_triangles, norms_vert, phi_sup, area);
-      else if (!field_i)
-        second_int += tri_kernel (yes, no, vert_triangles, norms_vert, phi_sup, area);
-      else
-        second_int += tri_kernel (yes, yes, vert_triangles, norms_vert, phi_sup, area);
+      // vertex quadrature
+      for (int jj = 0; jj < 3; ++jj) {
+        const double factor = phi_sup[jj] * inv_4pi * area / 3.0;
+        Agg &ag = agg_at (triangles[itri][jj], vert_triangles[jj]);
+        ag.w[0] += factor * norms_vert[jj][0];
+        ag.w[1] += factor * norms_vert[jj][1];
+        ag.w[2] += factor * norms_vert[jj][2];
+      }
     }
   }
+
+  // One loop over the atoms per crossing. Polarization: sum_a q_a wf / r_a;
+  // ionic: sum_a q_a (V - r_a) . w / r_a^3.
+  auto crossing_kernel = [&] (auto ion, auto pp, auto fp, auto pi, auto fi) {
+    for (const auto &kv : agg) {
+      const Agg &ag = kv.second;
+      double accf = 0.0, acci = 0.0;
+
+      for (size_t ia = 0; ia < num_atoms; ++ia) {
+        const std::array<double,3> &ra = r_at[ia];
+        const double dx = ra[0] - ag.V[0];
+        const double dy = ra[1] - ag.V[1];
+        const double dz = ra[2] - ag.V[2];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        const double r = std::sqrt (r2);
+        const double qflux = ag.wf / r;
+
+        accf += q_at[ia] * qflux;
+
+        if constexpr (decltype (pp)::value)
+          phi_p[ia] += qflux * constant_pol;
+
+        if constexpr (decltype (fp)::value) {
+          const double c = ag.wf * constant_pol / (r * r * r);
+          field_px[ia] += dx * c;
+          field_py[ia] += dy * c;
+          field_pz[ia] += dz * c;
+        }
+
+        if constexpr (decltype (ion)::value) {
+          // dv = V - ra = -(dx, dy, dz)
+          const double inv_r3 = 1.0 / (r2 * r);
+          const double dot = -(dx * ag.w[0] + dy * ag.w[1] + dz * ag.w[2]);
+          const double dphi = dot * inv_r3;
+
+          acci += q_at[ia] * dphi;
+
+          if constexpr (decltype (pi)::value)
+            phi_i[ia] += dphi;
+
+          if constexpr (decltype (fi)::value) {
+            const double inv_r5 = inv_r3 / r2;
+            field_ix[ia] += 3 * dx * inv_r5 * dot + ag.w[0] * inv_r3;
+            field_iy[ia] += 3 * dy * inv_r5 * dot + ag.w[1] * inv_r3;
+            field_iz[ia] += 3 * dz * inv_r5 * dot + ag.w[2] * inv_r3;
+          }
+        }
+      }
+
+      first_int += accf;
+      second_int += acci;
+    }
+  };
+
+  auto crossing_kernel_ion = [&] (auto pp, auto fp) {
+    if (!ionic)
+      crossing_kernel (no, pp, fp, no, no);
+    else if (!pot_i)
+      crossing_kernel (yes, pp, fp, no, no);
+    else if (!field_i)
+      crossing_kernel (yes, pp, fp, yes, no);
+    else
+      crossing_kernel (yes, pp, fp, yes, yes);
+  };
+
+  if (!write_file)
+    crossing_kernel_ion (no, no);
+  else if (!field_p)
+    crossing_kernel_ion (yes, no);
+  else
+    crossing_kernel_ion (yes, yes);
+
+  decltype (agg) ().swap (agg);
 
   this->energy_pol = 0.5 * constant_pol * first_int;
   this->energy_react = ionic ? 0.5 * (second_int - first_int * constant_react) : 0.0;
