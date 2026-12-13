@@ -1903,7 +1903,10 @@ poisson_boltzmann::adapt_mesh_to_surface (ray_cache_t & ray_cache)
                       [] (long long c) { return c > 0; }))
       break;
     const p4est_gloidx_t before = tmsh.num_global_quadrants ();
-    const long long marked = mark_above (tmsh, minlevel, mpicomm)
+    // Two statements: the operands of - are evaluated in no fixed order, and
+    // set_count_on_found must come after mark_above.
+    const long long above = mark_above (tmsh, minlevel, mpicomm);
+    const long long marked = above
       - set_count_on_found (tmsh, pts, tol, 0, P8EST_QMAXLEVEL + 1, mpicomm);
     if (marked == 0)
       break;
