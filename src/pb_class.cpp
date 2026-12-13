@@ -1882,10 +1882,15 @@ poisson_boltzmann::adapt_mesh_to_surface (ray_cache_t & ray_cache)
   std::vector<std::array<double, 3>> pts = ray_cache.surface_points ();
   const std::size_t n_surf = pts.size ();
 
-  if (refine_atoms == 1)
+  if (refine_atoms == 1) {
+    // exact size: push_back alone would leave up to twice the capacity
+    pts.reserve (n_surf + std::count_if (charge_atoms.begin (), charge_atoms.end (),
+                                         [] (double q) { return q != 0.0; }));
+
     for (std::size_t i = 0; i < charge_atoms.size (); ++i)
       if (charge_atoms[i] != 0.0)
         pts.push_back (pos_atoms[i]);
+  }
 
   const double tol = p4esttol * (rr[0] - ll[0]);
 
