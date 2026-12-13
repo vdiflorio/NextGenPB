@@ -514,7 +514,6 @@ poisson_boltzmann::create_mesh ()
 
     // refined (focusing) box
 
-    double err_l;
     l_box[0] = cc_focusing[0] - std::round (n_grid/2.)/scale;
     l_box[1] = cc_focusing[1] - std::round (n_grid/2.)/scale;
     l_box[2] = cc_focusing[2] - std::round (n_grid/2.)/scale;
@@ -522,54 +521,20 @@ poisson_boltzmann::create_mesh ()
     r_box[1] = cc_focusing[1] + std::round (n_grid/2.)/scale;
     r_box[2] = cc_focusing[2] + std::round (n_grid/2.)/scale;
 
-
-    if ( (r_box[0]- l_box[0])>= (r_cr[0] - l_cr[0])) {
-      r_box[0] = r_cr[0];
-      l_box[0] = l_cr[0];
-    } else {
-      if (l_box[0] <= l_cr[0]) {
-        err_l = l_cr[0]-l_box[0];
-        l_box[0] = l_box[0] + err_l;
-        r_box[0] = r_box[0] + err_l;
-      }
-
-      if (r_box[0] >= r_cr[0]) {
-        err_l = r_box[0]-r_cr[0];
-        l_box[0] = l_box[0] - err_l;
-        r_box[0] = r_box[0] - err_l;
-      }
-    }
-
-    if ( (r_box[1]- l_box[1])>= (r_cr[1] - l_cr[1])) {
-      r_box[1] = r_cr[1];
-      l_box[1] = l_cr[1];
-    } else {
-      if (l_box[1] <= l_cr[1]) {
-        err_l = l_cr[1]-l_box[1];
-        l_box[1] = l_box[1] + err_l;
-        r_box[1] = r_box[1] + err_l;
-      }
-
-      if (r_box[1] >= r_cr[1]) {
-        err_l = r_box[1]-r_cr[1];
-        l_box[1] = l_box[1] - err_l;
-        r_box[1] = r_box[1] - err_l;
-      }
-    }
-
-    if ( (r_box[2]- l_box[2])>= (r_cr[2] - l_cr[2])) {
-      r_box[2] = r_cr[2];
-      l_box[2] = l_cr[2];
-    } else {
-      if (l_box[2] <= l_cr[2]) {
-        err_l = l_cr[2]-l_box[2];
-        l_box[2] = l_box[2] + err_l;
-        r_box[2] = r_box[2] + err_l;
-      }
-
-      if (r_box[2] >= r_cr[2]) {
-        err_l = r_box[2]-r_cr[2];
-        r_box[2] = r_box[2] - err_l;
+    // Box at least as wide as the refined box: the refined box. Otherwise
+    // shifted inside it, same width.
+    for (int i = 0; i < 3; ++i) {
+      if (r_box[i] - l_box[i] >= r_cr[i] - l_cr[i]) {
+        l_box[i] = l_cr[i];
+        r_box[i] = r_cr[i];
+      } else if (l_box[i] <= l_cr[i]) {
+        const double err = l_cr[i] - l_box[i];
+        l_box[i] += err;
+        r_box[i] += err;
+      } else if (r_box[i] >= r_cr[i]) {
+        const double err = r_box[i] - r_cr[i];
+        l_box[i] -= err;
+        r_box[i] -= err;
       }
     }
 
