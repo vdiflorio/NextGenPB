@@ -5533,16 +5533,44 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
     // from the crossing at full precision (the OFF stores 3 decimals only).
     // A nearest-position search cannot do this reliably: where the surface
     // passes ~1e-3 AA from a grid node, distinct crossings of different edges
-    // are closer than the OFF rounding and would be merged.
+    // are closer than the OFF rounding and would be merged. It is used only for
+    // the crossings without index (edges without an analytic crossing, where
+    // NanoShaper adds an MC vertex), against the OFF vertices left over.
     bool by_index = !all_crossings.empty ();
     {
       struct EKey2 { long long a, b; };
       std::vector<EKey2> vedge (nv, EKey2 {-1, -1});
       std::vector<char> hit (nv, 0);
-      long long n_noidx = 0, n_conflict = 0;
+      long long n_noidx = 0, n_badidx = 0, n_conflict = 0;
       double max_dev = 0.0;
+
+      // Crossings without index, one entry per edge (q_pol and normal summed).
+      struct NKey { long long a, b;
+        bool operator== (const NKey& o) const { return a == o.a && b == o.b; } };
+      struct NHash { size_t operator() (const NKey& k) const {
+        size_t h = std::hash<long long> () (k.a);
+        h ^= std::hash<long long> () (k.b) + 0x9e3779b97f4a7c15ULL + (h<<6) + (h>>2);
+        return h; } };
+      struct NCross { double x, y, z, nx, ny, nz, phi, qpol; int v; };
+      std::unordered_map<NKey, int, NHash> nmap;
+      std::vector<NCross> ncross;
+
       for (const auto& c : all_crossings) {
-        if (c.vidx < 0 || c.vidx >= nv) { ++n_noidx; continue; }
+        if (c.vidx >= nv) { ++n_badidx; continue; }
+        if (c.vidx < 0) {
+          ++n_noidx;
+          const NKey k { std::min (c.g1, c.g2), std::max (c.g1, c.g2) };
+          const auto it = nmap.find (k);
+          if (it == nmap.end ()) {
+            nmap.emplace (k, (int) ncross.size ());
+            ncross.push_back ({ c.x, c.y, c.z, c.nx, c.ny, c.nz, c.phi, c.qpol, -1 });
+          } else {
+            NCross& u = ncross[it->second];
+            u.nx += c.nx; u.ny += c.ny; u.nz += c.nz;
+            u.qpol += c.qpol;
+          }
+          continue;
+        }
         const EKey2 k { std::min (c.g1, c.g2), std::max (c.g1, c.g2) };
         const int v = c.vidx;
         if (!hit[v]) {
@@ -5560,9 +5588,56 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
       int n_missing = 0;
       for (int i = 0; i < nv; ++i) n_missing += hit[i] ? 0 : 1;
 
-      if (n_noidx > 0 || n_conflict > 0 || n_missing > 0 || max_dev > 1.0e-2) {
+      // Edges without index to the OFF vertices without crossing: nearest one,
+      // within 1e-2 AA, none taken twice; only if the counts match.
+      int n_bypos = 0;
+      double max_dev_pos = 0.0;
+
+      if (!ncross.empty () && n_badidx == 0 && n_conflict == 0
+          && (int) ncross.size () == n_missing) {
+        std::unordered_map<Key3, std::vector<int>, Hash3> left;
+        for (int i = 0; i < nv; ++i)
+          if (!hit[i])
+            left[make_key (verts[i].x, verts[i].y, verts[i].z)].push_back (i);
+
+        bool ok = true;
+        for (auto& u : ncross) {
+          const Key3 b0 = make_key (u.x, u.y, u.z);
+          int best = -1;
+          double best_d2 = std::numeric_limits<double>::max ();
+          for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+              for (int dz = -1; dz <= 1; ++dz) {
+                auto it = left.find ({ b0.x + dx, b0.y + dy, b0.z + dz });
+                if (it == left.end ()) continue;
+                for (int i : it->second) {
+                  const double ex = u.x - verts[i].x, ey = u.y - verts[i].y, ez = u.z - verts[i].z;
+                  const double d2 = ex*ex + ey*ey + ez*ez;
+                  if (d2 < best_d2) { best_d2 = d2; best = i; }
+                }
+              }
+          if (best < 0 || hit[best] || best_d2 > 1.0e-4) { ok = false; break; }
+          hit[best] = 1;
+          u.v = best;
+          max_dev_pos = std::max (max_dev_pos, std::sqrt (best_d2));
+        }
+
+        if (ok) {
+          for (const auto& u : ncross) {
+            phi_vert[u.v] = u.phi;
+            qpol_vert[u.v] = u.qpol;
+          }
+          n_bypos = (int) ncross.size ();
+          n_missing = 0;
+        }
+      }
+
+      if ((n_noidx > 0 && n_bypos == 0) || n_badidx > 0 || n_conflict > 0
+          || n_missing > 0 || max_dev > 1.0e-2) {
         std::cerr << "write_ns_vert_potential: ERROR: index association failed "
                   << "(crossings without index " << n_noidx
+                  << " on " << ncross.size () << " edges"
+                  << ", index out of range " << n_badidx
                   << ", vertices claimed by two edges " << n_conflict
                   << ", vertices without crossing " << n_missing << "/" << nv
                   << ", max |OFF - crossing| " << max_dev << " AA); "
@@ -5573,13 +5648,24 @@ poisson_boltzmann::write_ns_vert_potential (const std::string& off_file,
       } else {
         // full-precision geometry from the crossings (same points as the OFF)
         for (const auto& c : all_crossings) {
+          if (c.vidx < 0) continue;
           SurfVert& sv = verts[c.vidx];
           sv.x = c.x; sv.y = c.y; sv.z = c.z;
           const double nn = std::sqrt (c.nx*c.nx + c.ny*c.ny + c.nz*c.nz);
           if (nn > 0.0) { sv.nx = c.nx / nn; sv.ny = c.ny / nn; sv.nz = c.nz / nn; }
         }
+        for (const auto& u : ncross) {
+          SurfVert& sv = verts[u.v];
+          sv.x = u.x; sv.y = u.y; sv.z = u.z;
+          const double nn = std::sqrt (u.nx*u.nx + u.ny*u.ny + u.nz*u.nz);
+          if (nn > 0.0) { sv.nx = u.nx / nn; sv.ny = u.ny / nn; sv.nz = u.nz / nn; }
+        }
         std::cout << "write_ns_vert_potential: q_pol/phi associated by vertex index ("
-                  << nv << " vertices, max |OFF - crossing| = " << max_dev << " AA)\n";
+                  << nv << " vertices, max |OFF - crossing| = " << max_dev << " AA";
+        if (n_bypos > 0)
+          std::cout << "; " << n_bypos << " vertices without crossing matched by position"
+                    << ", max distance " << max_dev_pos << " AA";
+        std::cout << ")\n";
       }
     }
 
