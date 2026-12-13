@@ -573,21 +573,15 @@ poisson_boltzmann::create_mesh ()
       }
     }
 
-    // outlevel from the ratio between the box and the focusing box
-    unsigned int ratio_l_b;
+    // outlevel: first level whose cells are not larger than the focusing
+    // box (at most scale_level)
     double len_box_foc = n_grid/scale;
     double len_box = rr[0]-ll[0];
-
-    for (int ii = 1; ii<=5; ++ii) {
+    outlevel = 0;
+    do {
       len_box /= 2.0;
-
-      if (len_box <= len_box_foc) {
-        ratio_l_b =ii;
-        break;
-      }
-    }
-
-    outlevel = ratio_l_b;
+      ++outlevel;
+    } while (outlevel < scale_level && len_box > len_box_foc);
 
 
     if (rank == 0) {
