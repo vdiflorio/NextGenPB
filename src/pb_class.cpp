@@ -3509,6 +3509,7 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
       }
 
       auto it0 = ray_cache.rays[dir].find (ray);
+      if (it0 == ray_cache.rays[dir].end ()) continue; // ray never cached: keep 0.5
       auto inters = it0->second.inters;
 
       for (int ii =0; ii<inters.size (); ii++) {
@@ -3544,6 +3545,7 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
       }
 
       auto it0 = ray_cache.rays[dir].find (ray);
+      if (it0 == ray_cache.rays[dir].end ()) continue;
       auto inters = it0->second.inters;
 
       for (int ii =0; ii<inters.size (); ii++) {
@@ -3579,6 +3581,7 @@ poisson_boltzmann::cube_fraction_intersection (tmesh_3d::quadrant_iterator& quad
       }
 
       auto it0 = ray_cache.rays[dir].find (ray);
+      if (it0 == ray_cache.rays[dir].end ()) continue;
       auto inters = it0->second.inters;
 
       for (int ii =0; ii<inters.size (); ii++) {
@@ -3639,6 +3642,12 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
   }
 
   auto it0 = ray_cache.rays[dir].find (ray);
+
+  if (it0 == ray_cache.rays[dir].end ()) { // ray never cached: no crossing
+    frac = 0.5;
+    return false;
+  }
+
   auto normali = it0->second.normals;
   auto inters = it0->second.inters;
 
