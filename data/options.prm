@@ -188,7 +188,7 @@ linear_solver = lis
 #              1: ||r||_2 <= tol ||b||_2
 #              2: ||r||_1 <= tol_w ||b||_1 + tol (with -tol_w 0: ||r||_1 <= tol)
 #   -print 0 = nothing, 1 = residual history in memory, 2 = on stdout, 3 = both
-solver_options = -p\ ssor\ -ssor_omega\ 0.51\ -i\ cgs\ -tol\ 1.e-6\ -print\ 2\ -conv_cond\ 2\ -tol_w\ 0
+solver_options = -p\ ssor\ -ssor_omega\ 0.51\ -i\ cg\ -tol\ 1.e-6\ -print\ 2\ -conv_cond\ 2\ -tol_w\ 0
 
 # Newton solver (linearized = 0):
 # newton_compress = 1: after iteration 0 (the linear solution) the potential in
