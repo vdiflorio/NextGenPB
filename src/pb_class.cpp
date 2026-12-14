@@ -147,7 +147,7 @@ poisson_boltzmann::create_mesh ()
     std::cout << "============================================\n\n";
   }
 
-  if (mesh_shape !=2) {
+  if (mesh_shape !=2 && ! own_domain ()) {
     l_c[0] = (*minmax_x.first)[0] - maxradius - 2*prb_radius;
     l_c[1] = (*minmax_y.first)[1] - maxradius - 2*prb_radius;
     l_c[2] = (*minmax_z.first)[2] - maxradius - 2*prb_radius;
@@ -715,6 +715,8 @@ poisson_boltzmann::create_mesh ()
       simple_conn_p[3*i + j++] += l_cr[1];
       simple_conn_p[3*i + j] += l_cr[2];
     }
+  } else if (own_domain ()) {
+    build_own_domain ();
   } else {
     if (rank == 0) {
       std::cout << "  Complete Domain Box Size [AA]:\n";
@@ -2161,6 +2163,8 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
   reaction_nodes = std::make_unique<distributed_vector> (tmsh.num_owned_nodes (),mpicomm);
   reaction_nodes->get_owned_data ().assign (tmsh.num_owned_nodes (), eps_out*k2);
 
+  before_markers ();
+
   int num_cycles = 2;
 
   if (size == 1 || ray_cache.aligned_mode) {
@@ -2220,6 +2224,8 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
 
             ray_cache.rays_list[2].insert ({x,y});
           }
+
+          mark_node (local_num, x, y, z, in_mol);
 
           if (this->is_in_ns_surf (ray_cache, x, y, z, 0) < -0.5) {
             ray_cache.num_req_rays[0]++;
@@ -2308,6 +2314,8 @@ poisson_boltzmann::create_markers (ray_cache_t & ray_cache)
       std::cout << "  Stern layer: ion-free spheres R_i + " << stern_layer
                 << " AA, " << glob << " solvent nodes without ions\n";
   }
+
+  after_markers ();
 }
 
 std::unique_ptr<distributed_vector>
@@ -2427,30 +2435,39 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
 
   // cut-cell fractions
   auto func_frac = [&] (tmesh_3d::quadrant_iterator& quadrant) {
-    return cube_fraction_intersection (quadrant, ray_cache);
+    std::array<double,12> fraction = cube_fraction_intersection (quadrant, ray_cache);
+    adjust_fractions (quadrant, fraction);
+    return fraction;
   };
+
+  before_assembly ();
+  const ordering & ord = assembly_ordering ();
 
   A = std::make_unique<distributed_sparse_matrix> (mpicomm);
   A->set_ranges (tmsh.num_owned_nodes());
 
   rhs = std::make_unique<distributed_vector> (tmsh.num_owned_nodes(), mpicomm);
 
-  bim3a_rhs (tmsh, const_ones, *rho_fixed, *rhs);
+  bim3a_rhs (tmsh, const_ones, *rho_fixed, *rhs, ord);
 
   // not needed by the solve
   rho_fixed.reset();
   std::vector<double>().swap (const_ones);
 
-  bim3a_laplacian_frac (tmsh, *epsilon_nodes, *A, func_frac);
+  bim3a_laplacian_frac (tmsh, *epsilon_nodes, *A, func_frac, ord, ord);
 
   // reaction term, zero inside the molecule and in the Stern layer
-  bim3a_reaction_frac (tmsh, (*reaction_nodes), *ones, *A, func_frac);
+  bim3a_reaction_frac (tmsh, (*reaction_nodes), *ones, *A, func_frac, ord, ord);
+
+  add_rhs_sources (func_frac, ord);
 
   // the forces read reaction_nodes (nodes with ions)
   if (calc_forces == 0)
     reaction_nodes.reset();
   ones.reset();
   std::vector<double>().swap (marker);
+
+  before_dirichlet ();
 
   // Boundary conditions
   dirichlet_bcs3 bcs;
@@ -2467,7 +2484,8 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
       });
     }
 
-    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
+    customize_bcs (bcs);
+    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs, ord);
   }
 
   if (bc == 2) { // Coulombic Dirichlet BC
@@ -2478,7 +2496,8 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
       });
     }
 
-    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
+    customize_bcs (bcs);
+    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs, ord);
   }
 
   if (bc == 3) { // Analytic Dirichlet BC (sphere test case)
@@ -2489,8 +2508,11 @@ poisson_boltzmann::assemple_system_matrix (ray_cache_t & ray_cache)
       });
     }
 
-    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs);
+    customize_bcs (bcs);
+    bim3a_dirichlet_bc (tmsh, bcs, *A, *rhs, ord);
   }
+
+  after_dirichlet ();
 
   if (size > 1) {
     A->assemble();
@@ -3126,6 +3148,8 @@ poisson_boltzmann::mumps_compute_electric_potential (ray_cache_t & ray_cache)
       od[i] = sol[is + i];
   }
 
+  after_solve ();
+
   if (size > 1)
     phi->assemble (replace_op);
 
@@ -3347,6 +3371,8 @@ poisson_boltzmann::lis_compute_electric_potential (ray_cache_t & ray_cache,
       MPI_Abort (mpicomm, 1);
     }
   }
+
+  after_solve ();
 
   if (size > 1)
     phi->assemble (replace_op);

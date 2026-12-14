@@ -22,6 +22,7 @@
 
 #include <bim_timing.h>
 #include <tmesh_3d.h>
+#include <quad_operators_3d.h>
 
 #define TIC() MPI_Barrier (MPI_COMM_WORLD); if (rank == 0) { tic (); }
 #define TOC(S) MPI_Barrier (MPI_COMM_WORLD); if (rank == 0) { toc (S); }
@@ -1008,7 +1009,7 @@ struct
   std::unique_ptr<distributed_vector>
   new_node_vector ();
 
-  void
+  virtual void
   mumps_compute_electric_potential (ray_cache_t & ray_cache);
 
   // One LIS solve inside Newton. 1-norms over all ranks, as in the LIS
@@ -1112,6 +1113,44 @@ struct
 
   void
   write_dataset (ray_cache_t & ray_cache);
+
+  // ==========================================================================
+  //  Extension points for ngpb_membrane (pb_membrane.*, pb_pbc.*).
+  //  Every default is neutral, so ngpb runs exactly the code path it would run
+  //  without them. Kept in this one block so that a merge from upstream meets
+  //  the membrane work in as few places as possible.
+  // ==========================================================================
+  using fraction_fn =
+    std::function<std::array<double,12> (tmesh_3d::quadrant_iterator&)>;
+
+  virtual ~poisson_boltzmann () = default;
+
+  // create_mesh: the derived class sets the domain box and the connectivity.
+  virtual bool own_domain () const { return false; }
+  virtual void build_own_domain () { }
+
+  // create_markers. mark_node runs for every non-hanging node each time it is
+  // classified, after the solute test, and may overwrite its coefficients.
+  virtual void before_markers () { }
+  virtual void mark_node (p4est_gloidx_t /*g*/, double /*x*/, double /*y*/,
+                          double /*z*/, bool /*in_mol*/) { }
+  virtual void after_markers () { }
+
+  // assemple_system_matrix, in call order. The ordering is handed to every
+  // bim3a operator; adjust_fractions runs on the cut-cell fractions of the
+  // assembly only (build_surface_table checks the unadjusted ones).
+  virtual void before_assembly () { }
+  virtual const ordering & assembly_ordering () const { return default_ord; }
+  virtual void adjust_fractions (tmesh_3d::quadrant_iterator & /*quadrant*/,
+                                 std::array<double,12> & /*fraction*/) { }
+  virtual void add_rhs_sources (const fraction_fn & /*func_frac*/,
+                                const ordering & /*ord*/) { }
+  virtual void before_dirichlet () { }
+  virtual void customize_bcs (dirichlet_bcs3 & /*bcs*/) { }
+  virtual void after_dirichlet () { }
+
+  // End of the linear solvers, before the ghost exchange of phi.
+  virtual void after_solve () { }
 };
 
 std::basic_istream<char>&

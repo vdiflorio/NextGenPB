@@ -20,6 +20,7 @@
 #include <mpi.h>
 
 #include "pb_class.h"
+#include "pb_membrane.h"
 #include "readpdb.h"
 #include "vtk_class.h"
 #ifdef __GLIBC__
@@ -55,7 +56,7 @@ main (int argc, char **argv)
   MPI_Comm_rank (mpicomm, &rank);
   MPI_Comm_size (mpicomm, &size);
 
-  poisson_boltzmann pb;
+  pb_membrane pb;
   ray_cache_t ray_cache;
 
   if (pb.parse_options (argc, argv))
