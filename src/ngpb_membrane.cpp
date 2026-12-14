@@ -184,6 +184,20 @@ main (int argc, char **argv)
 
   TOC ("Building Grid");
 
+  // The strong PBC folds node by node: the two faces of each periodic pair
+  // must carry the same quadrants, or some nodes would have no partner.
+  TIC ();
+
+  if (rank == 0)
+    std::cout << "\n======== [ PBC Face Balancing ] ============\n";
+
+  pb.ensure_pbc_face_conformity ();
+
+  if (rank == 0)
+    std::cout << "============================================\n";
+
+  TOC ("PBC face balancing");
+
   // --------------------------------------------------------------------------
   // Coefficients, surface table, sources
   // --------------------------------------------------------------------------

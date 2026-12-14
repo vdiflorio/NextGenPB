@@ -23,6 +23,7 @@
 #include "pb_class.h"
 
 #include <array>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -145,6 +146,44 @@ struct pb_membrane : public poisson_boltzmann {
   merge_lipid_charges_into_solute ();
 
   // --------------------------------------------------------------------------
+  //  Periodic lateral faces (pb_pbc.cpp)
+  // --------------------------------------------------------------------------
+  //  The membrane is an infinite sheet, so x+- and y+- are always periodic;
+  //  only z+- are Dirichlet. Strong enforcement: every right-face node is
+  //  folded onto its left partner through the assembly ordering.
+
+  /// Refines the face quadrants until the two faces of each periodic pair
+  /// have the same quadrants. Collective; called by the driver after the mesh.
+  void
+  ensure_pbc_face_conformity ();
+
+  /// Diagnostic: counts the matching / mismatching face quadrants per pair.
+  void
+  check_pbc_face_conformity ();
+
+  /// Right-face global node -> left-face global node, per pair, identical on
+  /// every rank. The z+- (Dirichlet) planes are left out.
+  void
+  build_pbc_node_map ();
+
+  /// pbc_canonical[g] = the node g collapses to (g itself off the right faces).
+  void
+  pbc_build_canonical ();
+
+  /// Copies phi from each canonical node onto the nodes folded onto it.
+  void
+  pbc_apply_periodic_copy ();
+
+  /// Prints the phi range on each periodic face (the two faces of a pair must
+  /// carry the same values).
+  void
+  pbc_report_face_phi ();
+
+  std::map<size_t, size_t> pbc_x_right_to_left; ///< face 1 -> face 0
+  std::map<size_t, size_t> pbc_y_right_to_left; ///< face 3 -> face 2
+  std::vector<p4est_gloidx_t> pbc_canonical;
+
+  // --------------------------------------------------------------------------
   //  Extension points of poisson_boltzmann
   // --------------------------------------------------------------------------
 
@@ -159,9 +198,21 @@ struct pb_membrane : public poisson_boltzmann {
   void adjust_fractions (tmesh_3d::quadrant_iterator & quadrant,
                          std::array<double,12> & fraction) override;
 
+  // PBC (pb_pbc.cpp)
+  void before_assembly () override;
+  const ordering & assembly_ordering () const override { return pbc_ord_; }
+  void customize_bcs (dirichlet_bcs3 & bcs) override;
+  void after_dirichlet () override;
+  void after_solve () override;
+
 private:
   // Dimensionless e_mem, set by before_markers for mark_node.
   double eps_mem_ = 0.0;
+
+  // g -> pbc_canonical[g]; handed to every bim3a operator of the assembly.
+  ordering pbc_ord_ = [this] (p4est_gloidx_t g) -> size_t {
+    return static_cast<size_t> (pbc_canonical[g]);
+  };
 };
 
 #endif // PB_MEMBRANE_H
