@@ -27,6 +27,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <set>
@@ -228,15 +229,6 @@ pb_membrane::parse_membrane_options (int argc, char **argv)
     if (rank == 0)
       std::cerr << "ERROR: ionic_strength = " << ionic_strength << " M must be >= 0.\n";
     return 1;
-  }
-
-  // The energies of the box modes need the slab planes in the surface table,
-  // which is not ported yet: until then they are not computed.
-  if (membrane_is_box () && calc_energy != 0) {
-    if (rank == 0)
-      std::cout << "NOTE: [model] calc_energy = " << calc_energy << " is not available yet "
-                << "with mode = " << mode_str << ": energies are not computed.\n";
-    calc_energy = 0;
   }
 
   // --------------------------------------------------------------------------
@@ -778,28 +770,124 @@ pb_membrane::mark_node (p4est_gloidx_t g, double, double, double z, bool in_mol)
   }
 }
 
+bool
+pb_membrane::slab_plane_cut (tmesh_3d::quadrant_iterator &quadrant, int j,
+                             double &frac, std::array<double,3> &normal) const
+{
+  // edge2nodes lists the lower corner first, so z2 - z1 = h > 0
+  const double z1 = quadrant->p (2, edge2nodes[2 * j]);
+  const double z2 = quadrant->p (2, edge2nodes[2 * j + 1]);
+  bool cut = false;
+
+  // Normals from low to high epsilon, as every other normal of the energy
+  // sums: out of the membrane, into the solvent.
+  if (z1 < z_mem_bot && z_mem_bot < z2) {
+    frac = (z_mem_bot - z1) / (z2 - z1);
+    normal = {0.0, 0.0, -1.0};
+    cut = true;
+  }
+
+  if (z1 < z_mem_top && z_mem_top < z2) {
+    frac = (z_mem_top - z1) / (z2 - z1);
+    normal = {0.0, 0.0, 1.0};
+    cut = true;
+  }
+
+  return cut;
+}
+
 void
 pb_membrane::adjust_fractions (tmesh_3d::quadrant_iterator &quadrant,
                                std::array<double,12> &fraction)
 {
   // Box modes: a z edge crossing a slab plane is cut there, analytically.
   // Without this bim3a would place the membrane at the midpoint of the edge,
-  // an O(h) shift of the interface. Only on the cells away from the protein
-  // surface for now: on a border cell the surface table already holds every
-  // edge with an epsilon jump, and tells a NanoShaper crossing from a slab one
-  // only once the slab planes are in the table.
+  // an O(h) shift of the interface. A border cell takes its fractions from the
+  // surface table, where adjust_surface_edges has already put the planes.
   if (! membrane_is_box () || marker[quadrant->get_forest_quad_idx ()] == 0.5)
     return;
 
-  for (int j : {8, 9, 10, 11}) { // z edges, the only ones a horizontal plane cuts
-    // edge2nodes lists the lower corner first, so z2 - z1 = h > 0
-    const double z1 = quadrant->p (2, edge2nodes[2 * j]);
-    const double z2 = quadrant->p (2, edge2nodes[2 * j + 1]);
+  std::array<double,3> normal;
 
-    if (z1 < z_mem_bot && z_mem_bot < z2)
-      fraction[j] = (z_mem_bot - z1) / (z2 - z1);
+  for (int j : {8, 9, 10, 11}) // z edges, the only ones a horizontal plane cuts
+    slab_plane_cut (quadrant, j, fraction[j], normal);
+}
 
-    if (z1 < z_mem_top && z_mem_top < z2)
-      fraction[j] = (z_mem_top - z1) / (z2 - z1);
+void
+pb_membrane::extra_surface_cells (std::vector<int> &cells)
+{
+  // Box modes: every cell off the molecular surface whose corners carry an
+  // epsilon jump, which border_quad does not know and the energy must visit.
+  // Mostly the cells a slab plane crosses, but not only: a hanging corner
+  // takes the mean of its parents, so a cell entirely on one side of a plane
+  // has a jump when a coarser neighbour straddles it (about 200 cells at the
+  // edge of the protein box on the test case). Corners are averaged as in
+  // classifyCube_flux, so these are the cells where the energy finds fluxes.
+  // The sweep goes by increasing index.
+  if (! membrane_is_box ())
+    return;
+
+  for (auto q = tmsh.begin_quadrant_sweep (); q != tmsh.end_quadrant_sweep (); ++q) {
+    if (marker[q->get_forest_quad_idx ()] == 0.5)
+      continue;
+
+    double emin = std::numeric_limits<double>::max ();
+    double emax = std::numeric_limits<double>::lowest ();
+
+    for (int i = 0; i < 8; ++i) {
+      double eps = 0.0;
+
+      if (! q->is_hanging (i))
+        eps = (*epsilon_nodes)[q->gt (i)];
+      else
+        for (int j = 0; j < q->num_parents (i); ++j)
+          eps += (*epsilon_nodes)[q->gparent (j, i)] / q->num_parents (i);
+
+      emin = std::min (emin, eps);
+      emax = std::max (emax, eps);
+    }
+
+    if (emax > emin)
+      cells.push_back (q->get_forest_quad_idx ());
+  }
+}
+
+void
+pb_membrane::adjust_surface_edges (tmesh_3d::quadrant_iterator &quadrant, bool border,
+                                   std::array<double,12> &frac,
+                                   std::array<std::array<double,3>,12> &normal,
+                                   unsigned &found, unsigned &analytic)
+{
+  if (! membrane_is_box ())
+    return;
+
+  // With the box at e_in the low-epsilon region is protein + slab, and the
+  // epsilon jump of an edge is where it leaves that union. A NanoShaper
+  // crossing inside the slab is not on the union boundary (solute meets
+  // membrane, same epsilon): there the plane is. One outside the slab is, and
+  // then the plane point is inside the protein. So on a z edge across a plane
+  // the NanoShaper crossing is kept only when it falls outside the slab.
+  const double zb = z_mem_bot, zt = z_mem_top;
+
+  for (int j : {8, 9, 10, 11}) {
+    double f;
+    std::array<double,3> n;
+
+    if (! slab_plane_cut (quadrant, j, f, n))
+      continue;
+
+    if (border && (found & (1u << j))) {
+      const double z1 = quadrant->p (2, edge2nodes[2 * j]);
+      const double z2 = quadrant->p (2, edge2nodes[2 * j + 1]);
+      const double zc = z1 + frac[j] * (z2 - z1);
+
+      if (zc < zb || zc > zt)
+        continue;
+    }
+
+    frac[j] = f;
+    normal[j] = n;
+    found |= 1u << j;
+    analytic |= 1u << j;
   }
 }

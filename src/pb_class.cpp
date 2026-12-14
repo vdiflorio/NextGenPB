@@ -3696,14 +3696,14 @@ poisson_boltzmann::normal_intersection (tmesh_3d::quadrant_iterator& quadrant,
 int
 poisson_boltzmann::border_index (int quad_idx) const
 {
-  const auto it = std::lower_bound (border_quad.begin (), border_quad.end (), quad_idx);
+  const auto it = std::lower_bound (surf_cells.begin (), surf_cells.end (), quad_idx);
 
-  if (it == border_quad.end () || *it != quad_idx) {
+  if (it == surf_cells.end () || *it != quad_idx) {
     std::cerr << "border_index: quadrant " << quad_idx << " is not a border cell" << std::endl;
     MPI_Abort (mpicomm, 1);
   }
 
-  return static_cast<int> (it - border_quad.begin ());
+  return static_cast<int> (it - surf_cells.begin ());
 }
 
 int
@@ -3720,9 +3720,15 @@ poisson_boltzmann::surface_slot (int c, int e) const
 void
 poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
 {
-  for (size_t c = 1; c < border_quad.size (); ++c)
-    if (border_quad[c] <= border_quad[c - 1]) {
-      std::cerr << "build_surface_table: border_quad not strictly increasing" << std::endl;
+  std::vector<int> extra;
+  extra_surface_cells (extra);
+  surf_cells.clear ();
+  std::merge (border_quad.begin (), border_quad.end (), extra.begin (), extra.end (),
+              std::back_inserter (surf_cells));
+
+  for (size_t c = 1; c < surf_cells.size (); ++c)
+    if (surf_cells[c] <= surf_cells[c - 1]) {
+      std::cerr << "build_surface_table: surface cells not strictly increasing" << std::endl;
       MPI_Abort (mpicomm, 1);
     }
 
@@ -3736,29 +3742,38 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
   long long n_nocross = 0, n_fluxonly = 0, n_axis = 0;
 
   surf_table_built = false;
-  surf_found.assign (border_quad.size (), 0);
-  surf_first.assign (border_quad.size () + 1, 0);
+  surf_found.assign (surf_cells.size (), 0);
+  surf_first.assign (surf_cells.size () + 1, 0);
   surf_frac.clear ();
   surf_normal.clear ();
   surf_vidx.clear ();
 
   auto quadrant = this->tmsh.begin_quadrant_sweep ();
 
-  for (size_t c = 0; c < border_quad.size (); ++c) {
-    quadrant[border_quad[c]];
+  for (size_t c = 0; c < surf_cells.size (); ++c) {
+    quadrant[surf_cells[c]];
     surf_first[c] = static_cast<uint32_t> (surf_frac.size ());
 
-    if (marker[quadrant->get_forest_quad_idx ()] != 0.5) {
+    // The cells of extra_surface_cells are not on the molecular surface: the
+    // assembly gives them no ray-cache crossing, and neither does the table.
+    const bool border = std::binary_search (border_quad.begin (), border_quad.end (),
+                                            surf_cells[c]);
+
+    if (border && marker[quadrant->get_forest_quad_idx ()] != 0.5) {
       std::cerr << "build_surface_table: border cell with marker != 0.5" << std::endl;
       MPI_Abort (mpicomm, 1);
     }
 
-    const std::array<double,12> fr = cube_fraction_intersection (quadrant, ray_cache);
+    std::array<double,12> fr = cube_fraction_intersection (quadrant, ray_cache);
     std::array<std::array<double,3>,12> nrm;
-    unsigned found = 0;
+    unsigned found = 0, analytic = 0;
 
     for (int e = 0; e < 12; ++e) {
       nrm[e] = {0.0, 0.0, 0.0};
+
+      if (!border)
+        continue;
+
       double f;
       const bool ok = normal_intersection (quadrant, ray_cache, e, nrm[e], f);
 
@@ -3771,6 +3786,8 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
       if (ok)
         found |= 1u << e;
     }
+
+    adjust_surface_edges (quadrant, border, fr, nrm, found, analytic);
 
     // Edges of the cell's triangles and fluxes without a crossing (NanoShaper
     // puts its MC vertex at the midpoint): fraction 0.5, normal = mean of the
@@ -3842,7 +3859,7 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
 
       // OFF vertex of the crossing, aligned mode only.
       if (ray_cache.aligned_mode) {
-        if (!(found & (1u << e))) {
+        if (!(found & ~analytic & (1u << e))) {
           surf_vidx.push_back (-1);
           continue;
         }
@@ -3863,7 +3880,7 @@ poisson_boltzmann::build_surface_table (const ray_cache_t & ray_cache)
     }
   }
 
-  surf_first[border_quad.size ()] = static_cast<uint32_t> (surf_frac.size ());
+  surf_first[surf_cells.size ()] = static_cast<uint32_t> (surf_frac.size ());
   surf_frac.shrink_to_fit ();
   surf_normal.shrink_to_fit ();
   surf_vidx.shrink_to_fit ();
@@ -4311,12 +4328,12 @@ poisson_boltzmann::energy_pot_field (ray_cache_t & ray_cache)
   };
 
   // Uniform mesh: all border quadrants have the same size, set it once.
-  if (!refined && !border_quad.empty ()) {
-    quadrant[border_quad[0]];
+  if (!refined && !surf_cells.empty ()) {
+    quadrant[surf_cells[0]];
     set_h ();
   }
 
-  for (const int ii : border_quad) {
+  for (const int ii : surf_cells) {
     quadrant[ii];
 
     if (refined)

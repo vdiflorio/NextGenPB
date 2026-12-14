@@ -538,10 +538,12 @@ struct
 
   std::vector<int> border_quad;
 
-  // Surface table: one entry per border_quad cell, per-edge data for crossed
+  // Surface table: one entry per surf_cells cell, per-edge data for crossed
   // edges and for the edges of the cell's triangles and fluxes without a
   // crossing (fraction 0.5, normal from the triangles); the others have
-  // fraction 0.5.
+  // fraction 0.5. surf_cells is border_quad plus the cells of
+  // extra_surface_cells, in increasing order; the energy sweeps it.
+  std::vector<int> surf_cells;
   bool surf_table_built = false;
   std::vector<uint16_t> surf_found;
   std::vector<uint32_t> surf_first;
@@ -1086,7 +1088,7 @@ struct
   void
   build_surface_table (const ray_cache_t & ray_cache);
 
-  // Position of the cell in border_quad; aborts if absent.
+  // Position of the cell in surf_cells; aborts if absent.
   int
   border_index (int quad_idx) const;
 
@@ -1135,6 +1137,18 @@ struct
   virtual void mark_node (p4est_gloidx_t /*g*/, double /*x*/, double /*y*/,
                           double /*z*/, bool /*in_mol*/) { }
   virtual void after_markers () { }
+
+  // build_surface_table. extra_surface_cells appends, in increasing order,
+  // cells outside border_quad whose epsilon jumps the molecular surface does
+  // not describe; adjust_surface_edges may replace the crossing of any edge
+  // of a table cell (frac, normal, found bit) and marks in `analytic` the
+  // edges it set, which have no NanoShaper vertex.
+  virtual void extra_surface_cells (std::vector<int> & /*cells*/) { }
+  virtual void adjust_surface_edges (tmesh_3d::quadrant_iterator & /*quadrant*/,
+                                     bool /*border*/,
+                                     std::array<double,12> & /*frac*/,
+                                     std::array<std::array<double,3>,12> & /*normal*/,
+                                     unsigned & /*found*/, unsigned & /*analytic*/) { }
 
   // assemple_system_matrix, in call order. The ordering is handed to every
   // bim3a operator; adjust_fractions runs on the cut-cell fractions of the

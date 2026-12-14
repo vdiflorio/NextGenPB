@@ -195,6 +195,12 @@ struct pb_membrane : public poisson_boltzmann {
   void adjust_fractions (tmesh_3d::quadrant_iterator & quadrant,
                          std::array<double,12> & fraction) override;
 
+  void extra_surface_cells (std::vector<int> & cells) override;
+  void adjust_surface_edges (tmesh_3d::quadrant_iterator & quadrant, bool border,
+                             std::array<double,12> & frac,
+                             std::array<std::array<double,3>,12> & normal,
+                             unsigned & found, unsigned & analytic) override;
+
   // PBC (pb_pbc.cpp)
   void before_assembly () override;
   const ordering & assembly_ordering () const override { return pbc_ord_; }
@@ -203,6 +209,11 @@ struct pb_membrane : public poisson_boltzmann {
   void after_solve () override;
 
 private:
+  // Cut of z edge j by a slab plane: fraction from the lower corner and the
+  // normal out of the membrane. False if the edge crosses no plane.
+  bool slab_plane_cut (tmesh_3d::quadrant_iterator & quadrant, int j,
+                       double & frac, std::array<double,3> & normal) const;
+
   // Dimensionless e_in, set by before_markers for mark_node: the box is at
   // the solute dielectric, like the lipids of ns mode.
   double eps_box_ = 0.0;
