@@ -28,3 +28,7 @@ ngpb_tutorial/
 # Editor backups
 *~
 *.swp
+
+# Membrane binary and local build variants (ngpb_asan, ngpb_fast, ...)
+src/ngpb_*
+!src/ngpb_*.cpp

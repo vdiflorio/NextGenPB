@@ -22,12 +22,23 @@ LIBS=-lNanoShaper -lbim -lbimmumps -lbimlis -lbimp4est -lbimlinalg -llis -ldmump
 
 include local_settings.mk
 
-all : ngpb
+# Two binaries: ngpb (classic solver) and ngpb_membrane (membrane, PBC and
+# applied potential). Each driver holds its own main (); the membrane sources
+# are linked into ngpb_membrane only.
+DRIVERS  = poisson_boltzmann.cpp ngpb_membrane.cpp
+MEM_SRCS = $(wildcard pb_membrane*.cpp pb_pbc*.cpp)
+CORE_OBJS = $(patsubst %.cpp, %.o, $(filter-out $(DRIVERS) $(MEM_SRCS), $(wildcard *.cpp)))
+MEM_OBJS  = $(patsubst %.cpp, %.o, $(MEM_SRCS))
+
+all : ngpb ngpb_membrane
 
 %.o : %.cpp
 	$(CXX) -c $(CXXFLAGS) $(CPPFLAGS) $<
 
-ngpb : poisson_boltzmann.o $(patsubst %.cpp, %.o, $(wildcard *.cpp))
+ngpb : poisson_boltzmann.o $(CORE_OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ -o $@ $(LIBS)
+
+ngpb_membrane : ngpb_membrane.o $(CORE_OBJS) $(MEM_OBJS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ -o $@ $(LIBS)
 
 .PHONY : clean distclean
@@ -36,6 +47,6 @@ clean :
 	$(RM) *.o
 
 distclean : clean
-	$(RM) ngpb
+	$(RM) ngpb ngpb_membrane
 
 

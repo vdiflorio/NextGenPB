@@ -1,0 +1,454 @@
+/*
+ *  Copyright (C) 2019-2025 Carlo de Falco
+ *  Copyright (C) 2020-2021 Martina Politi
+ *  Copyright (C) 2021-2025 Vincenzo Di Florio
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include <mpi.h>
+
+#include "pb_class.h"
+#include "readpdb.h"
+#include "vtk_class.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
+double crossings_t::start[3] = {0., 0., 0.};
+double crossings_t::end[3] = {0., 0., 0.};
+
+int_coord_t ray_cache_t::count_cache = 0;
+int_coord_t ray_cache_t::count_new = 0;
+
+
+void
+print_map (const std::array<std::map<std::array<double, 2>, crossings_t, map_compare>, 3>& r);
+
+void
+print_point (const std::array<std::vector<std::array<double, 2>>,3>& r);
+void
+save_ray_cache (nlohmann::json& j, const std::map<std::array<double, 2>, crossings_t, map_compare>& r);
+
+
+int
+main (int argc, char **argv)
+{
+
+  MPI_Init (&argc, &argv);
+
+  MPI_Comm mpicomm = MPI_COMM_WORLD;
+  int rank, size;
+  tmesh_3d tmsh;
+
+  MPI_Comm_rank (mpicomm, &rank);
+  MPI_Comm_size (mpicomm, &size);
+
+  poisson_boltzmann pb;
+  ray_cache_t ray_cache;
+
+  if (pb.parse_options (argc, argv))
+    return 1;
+
+  if (rank == 0 && pb.linearized == 1) {
+    if (pb.per_species_sizes)
+      std::cout << "Warning: ion_size_pos = " << pb.ion_size_pos << ", ion_size_neg = "
+                << pb.ion_size_neg << ", solvent_size = " << pb.solvent_size
+                << " are ignored by the linearized solver, which solves the classical LPBE"
+                << " (set linearized = 0 for the steric model).\n";
+    else if (pb.ion_size > 0.0)
+      std::cout << "Warning: ion_size = " << pb.ion_size
+                << " is ignored by the linearized solver (set linearized = 0 for the steric model).\n";
+  }
+
+  if (rank == 0) {
+    std::ifstream inputfile (pb.pqrfilename);
+
+    if (pb.filetype == "pdb") {
+      std::cout << "Reading PDB file: " << pb.pqrfilename << std::endl;
+      read_pdb (pb.pqrfilename, pb.atoms);
+      load_radii (pb.radiusfilename, pb.atoms);
+      load_charges (pb.chargefilename, pb.atoms);
+
+      if (pb.write_pqr == 1) {
+        write_pqr (pb.name_pqr, pb.atoms);
+        std::cout << "Wrote PQR file: " << pb.name_pqr << std::endl;
+      }
+    } else
+      pb.read_atoms_from_pqr (inputfile);
+
+    inputfile.close ();
+    pb.read_atoms_from_class ();
+  }
+
+  MPI_Barrier (mpicomm);
+
+  if (size > 1) {
+    pb.broadcast_vectors ();
+  }
+
+  MPI_Barrier (mpicomm);
+
+  pb.create_mesh ();
+
+  // The radii are needed again only by the Stern layer (create_markers)
+  // and by the forces.
+  if (pb.stern_layer_surf == 0 && pb.calc_forces == 0)
+    std::vector<double> ().swap (pb.r_atoms);
+
+  TIC ();
+
+  if (rank == 0) {
+    std::cout << "\n=== [ Building Surface with NanoShaper ] ===\n";
+    if (pb.coupling_mode == 1) {          // legacy coupling
+      if (pb.cavity_filling == 1)
+        std::cout << "[legacy coupling] cavity_filling is ignored in legacy mode.\n";
+      ray_cache.init_analytical_surf_ns (pb.atoms, pb.surf_type, pb.surf_param,
+          pb.stern_layer, pb.num_threads, pb.l_cr, pb.r_cr, pb.scale);
+    } else {                              // aligned coupling (default)
+      ray_cache.init_aligned_surface_ns (pb.atoms, pb.surf_type, pb.surf_param,
+          pb.stern_layer, pb.num_threads, pb.l_cr, pb.r_cr, pb.scale,
+          nullptr, pb.surf_potential == 1, pb.cavity_filling == 1, pb.cavity_vol_thresh);
+    }
+    std::vector<NS::Atom> ().swap (pb.atoms);
+    std::cout << "\n============================================\n";
+  }
+
+  TOC ("Building Surface with NanoShaper");
+
+  MPI_Barrier (mpicomm);
+
+  TIC ();
+
+  if (rank == 0) {
+    std::cout << "\n============ [ Building Grid ] =============\n";
+  }
+
+  if (pb.mesh_shape == 4)
+    pb.init_tmesh_uniform (pb.outlevel); // outlevel = minlevel
+  else if (pb.mesh_shape == 0 || pb.refine_box == 1)
+    pb.init_tmesh_box (pb.l_c, pb.r_c);
+  else if (pb.mesh_shape == 3)
+    pb.init_tmesh_box (pb.l_box, pb.r_box);
+  else
+    pb.init_tmesh_uniform (pb.unilevel);
+
+  // Cells per rank and in total; with_nodes also the nodes, which builds
+  // lnodes if the mesh has none (collective: all ranks count first).
+  auto print_mesh_size = [&] (bool with_nodes) {
+    int local_nodes = with_nodes ? pb.tmsh.num_local_nodes () : 0;
+    int local_quads = pb.tmsh.num_local_quadrants ();
+    std::vector<int> all_nodes, all_quads;
+    if (rank == 0) {
+      all_nodes.resize (size);
+      all_quads.resize (size);
+    }
+    if (with_nodes)
+      MPI_Gather (&local_nodes, 1, MPI_INT, all_nodes.data (), 1, MPI_INT, 0, mpicomm);
+    MPI_Gather (&local_quads, 1, MPI_INT, all_quads.data (), 1, MPI_INT, 0, mpicomm);
+    if (rank == 0) {
+      for (int r = 0; r < size; ++r) {
+        if (with_nodes)
+          std::cout << "  [Rank " << r << "] Local nodes     : " << all_nodes[r] << '\n';
+        std::cout << "  [Rank " << r << "] Local quadrants : " << all_quads[r] << '\n';
+      }
+      if (with_nodes)
+        std::cout << "  [Global] Total nodes     : " << pb.tmsh.num_global_nodes() << '\n';
+      std::cout << "  [Global] Total quadrants : " << pb.tmsh.num_global_quadrants() << '\n';
+      std::cout << "============================================\n";
+    }
+  };
+
+  const bool adapt = pb.loc_refinement == 1 || pb.mesh_shape == 4;
+  print_mesh_size (! adapt); // nodes only on the final mesh
+
+  TOC ("Building Grid");
+
+  if (adapt) {
+    TIC ();
+    if (rank == 0)
+      std::cout << "\n======= [ Adapting Mesh to Surface ] =======\n";
+    pb.adapt_mesh_to_surface (ray_cache);
+    print_mesh_size (true);
+    TOC ("Adapt mesh to surface");
+  }
+
+  // Each rank keeps the surface data of its own part of the final mesh.
+  TIC ();
+  if (pb.coupling_mode == 0)
+    ray_cache.scatter_aligned_surface (pb.tmsh);
+  TOC ("scatter aligned surface");
+
+  TIC ();
+
+  if (rank == 0) {
+    std::cout << "\n========= [ Building Epsilon Map ] =========\n";
+  }
+
+  pb.create_markers (ray_cache);
+
+  if (rank == 0)
+    std::cout << "============================================\n";
+
+  TOC ("create element markers");
+
+  // Legacy coupling only: in aligned mode ns is already freed.
+  if (rank == 0 && ray_cache.ns) {
+    ray_cache.ns->clean ();
+#ifdef __GLIBC__
+    malloc_trim (0);  // as after ns.reset () in aligned mode
+#endif
+  }
+
+  TIC ();
+  pb.build_surface_table (ray_cache);
+  ray_cache.free_surface_data ();
+  TOC ("build surface table");
+
+  TIC ();
+
+  if (rank == 0) {
+    std::cout << "\n========= [ Creating Density Map ] =========\n";
+  }
+
+  pb.create_density_map (ray_cache);
+
+  if (rank == 0)
+    std::cout << "============================================\n";
+
+  TOC ("create density map");
+
+  TIC();
+
+  if (rank == 0) {
+    std::cout << "\n========== [ Assembling Matrices ] =========\n";
+    std::cout << "Selected BCs          : ";
+
+    if (pb.bc == 1)
+      std::cout << "Null (homogeneous Dirichlet)\n";
+    else if (pb.bc == 2)
+      std::cout << "Coulombic\n";
+    else if (pb.bc == 3)
+      std::cout << "Analytic (sphere test)\n";
+    else
+      std::cout << "Neumann\n";
+  }
+
+  // Linear solver only: assemple_system_matrix frees rho_fixed and ones,
+  // which newton_solve uses at every iteration.
+  if (pb.linearized == 1)
+    pb.assemple_system_matrix (ray_cache);
+
+  if (rank == 0)
+    std::cout << "============================================\n";
+
+  TOC ("Assemble system matrix");
+
+  MPI_Barrier (mpicomm);
+
+  TIC ();
+
+  if (pb.linearized == 0) {
+    if (rank == 0)
+      std::cout << "\n== [ Starting nonlinear solution: Newton on "
+                << (pb.nonuniform ? "steric non-uniform" : pb.ion_model.name ()) << " ] ==\n";
+
+    pb.newton_solve (ray_cache);
+  } else if (pb.linear_solver_name == "mumps") {
+    if (rank == 0)
+      std::cout << "\n== [ Starting numerical solution using MUMPS ] ==\n";
+
+    pb.mumps_compute_electric_potential (ray_cache);
+  } else if (pb.linear_solver_name == "lis") {
+    if (rank == 0)
+      std::cout << "\n== [ Starting numerical solution using LIS ] ==\n";
+
+    pb.lis_compute_electric_potential (ray_cache);
+  } else {
+    std::cerr << "Invalid linear solver selected" << std::endl;
+    return 1;
+  }
+
+  if (rank == 0)
+    std::cout << "============================================\n";
+
+  TOC ("Compute numerical solution");
+
+  // Before energy_pot_field, which frees the atom positions and charges
+  // when pot_field.dat is not written.
+  if (pb.calc_forces == 1) {
+    TIC ();
+    if (pb.compute_forces ())
+      return 1;
+    TOC ("Compute forces");
+  }
+
+  if (pb.atoms_write == 1) {
+    TIC ();
+    pb.write_potential_on_atoms_fast ();
+    TOC ("Write potential on atoms")
+  }
+
+  if (pb.dataset_write == 1) {
+    TIC ();
+    pb.write_dataset (ray_cache);
+    TOC ("Write dataset")
+  }
+
+  // energy_pot_field uses only phi and its normal flux on the surface, so it
+  // holds for the nonlinear models too. With linearized = 0 and
+  // calc_energy = 2, energy_excess_nonlinear adds the excess ionic term.
+  if (pb.calc_potential_term > 0 || pb.calc_field_term > 0 || pb.calc_energy > 0) {
+    TIC ();
+    pb.energy_pot_field (ray_cache);
+    TOC ("Compute energy")
+  }
+
+  if (pb.linearized == 0 && pb.calc_energy == 2) {
+    TIC ();
+    pb.energy_excess_nonlinear (ray_cache);
+    TOC ("Compute nonlinear excess energy")
+  }
+
+  if (pb.surf_potential == 1) {
+    TIC ();
+    if (pb.coupling_mode == 0)
+      pb.write_ns_vert_potential (pb.ns_surf_file, ray_cache);   // on the NanoShaper triangulation
+    else
+      pb.write_potential_on_surface (ray_cache);                 // at the surface crossings of the mesh edges
+    TOC ("Write potential on the surface");
+  }
+
+  if (pb.map_type == "oct") {
+    if (pb.potential_map == 1) {
+      TIC ();
+      pb.export_potential_map (ray_cache);
+      TOC ("export potential map");
+    }
+
+    if (pb.eps_map == 1) {
+      TIC ();
+      pb.export_tmesh (ray_cache);
+      TOC ("export epsilon map");
+    }
+  } else if (pb.map_type == "vtu") {
+    std::vector<std::string> fieldNames;
+    std::vector<std::string> baseNames;
+    VTKWriter vtk ("");
+
+    if (pb.potential_map == 1) {
+      TIC ();
+      std::string fieldname = "phi";
+      std::string basename = "potential_map";
+      fieldNames.push_back (fieldname);
+      baseNames.push_back (basename);
+      vtk.setBaseName (basename, rank);
+      vtk.writeFieldVtuBinary (pb.tmsh, *pb.phi, fieldname);
+      TOC ("export potential map new");
+    }
+
+    if (pb.eps_map == 1) {
+      TIC ();
+      std::string fieldname = "eps";
+      std::string basename = "eps_map";
+      fieldNames.push_back (fieldname);
+      baseNames.push_back (basename);
+      vtk.setBaseName (basename, rank);
+      vtk.writeFieldVtuBinary (pb.tmsh, *pb.epsilon_nodes, fieldname);
+      TOC ("export epsilon map new");
+    }
+
+    MPI_Barrier (mpicomm);
+
+    if (rank == 0)
+      if (pb.potential_map == 1 || pb.eps_map == 1)
+        vtk.createPvtuFile (fieldNames, baseNames, size);
+  } else
+    std::cout << "\nUnknown map_type = " << pb.map_type << " (use vtu or oct)" << std::endl;
+
+  if (rank == 0) {
+    std::cout<<std::endl;
+    print_timing_report ();
+  }
+
+  MPI_Barrier (mpicomm);
+
+  MPI_Finalize ();
+
+  return 0;
+
+}
+
+void
+print_point (const std::array<std::vector<std::array<double, 2>>,3>& r)
+{
+  std::ofstream ray_cached_file;
+
+  for (int i = 0; i < 3; ++i) {
+    std::string filename = "ray_point_ns_";
+    std::string extension = ".txt";
+    filename += std::to_string (i);
+    filename += extension;
+    ray_cached_file.open (filename.c_str ());
+
+    if (ray_cached_file.is_open ()) {
+      for (auto it = r[i].begin (); it !=r[i].end (); ++it) {
+        ray_cached_file <<std::setprecision (9)<< "[[" << (*it)[0] << ", " << (*it)[1] << "]" << std::endl;
+      }
+    }
+
+    ray_cached_file.close ();
+  }
+
+}
+
+
+void
+print_map (const std::array<std::map<std::array<double, 2>, crossings_t, map_compare>, 3>& r)
+{
+  std::ofstream ray_cached_file;
+
+  for (int i = 0; i < 3; ++i) {
+    std::string filename = "ray_cache_ns_";
+    std::string extension = ".txt";
+    filename += std::to_string (i);
+    filename += extension;
+    ray_cached_file.open (filename.c_str ());
+
+    if (ray_cached_file.is_open ()) {
+      ray_cached_file << "Count cached rays: " << ray_cache_t::count_cache << std::endl;
+      ray_cached_file << "Count new rays: " << ray_cache_t::count_new << std::endl;
+      int count = 0;
+
+      for (auto it : r[i]) {
+        ray_cached_file <<std::setprecision (9)<< "[[" << it.first.at (0) << ", " << it.first.at (1) << "]";
+
+        if (it.second.inters.size ()>0) {
+          count++;
+        }
+
+        for (int i = 0; i < it.second.inters.size (); i++)
+          ray_cached_file << ", " << it.second.inters[i];
+
+        ray_cached_file << "]" << std::endl;
+      }
+
+      ray_cached_file << std::endl;
+      ray_cached_file << "num raggi inters: " << count << std::endl;
+    }
+
+    ray_cached_file.close ();
+  }
+
+}
