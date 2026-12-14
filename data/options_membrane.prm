@@ -1,0 +1,69 @@
+# ngpb_membrane options
+#
+# Run: mpirun -np <n> ngpb_membrane --prmfile options_membrane.prm
+#
+# ngpb_membrane solves the linearized Poisson-Boltzmann equation for a protein
+# in a lipid membrane: one slab mesh, x and y periodic, z- and z+ Dirichlet
+# (the electrodes of the applied potential). Keys of the classic ngpb options
+# that do not apply here (linearized, mesh_shape, bc_type, ...) are reported
+# and ignored; so is any unknown key.
+
+[input]
+filetype    = pqr            # pqr or pdb (pdb takes radius_file and charge_file)
+filename    = protein.pqr
+radius_file = radius.siz
+charge_file = charge.crg
+write_pqr   = 0              # 1: with filetype = pdb, also write the atoms as PQR
+name_pqr    = output.pqr
+[../]
+
+[membrane]
+# ns               lipids read from lipid_file and wrapped by the NanoShaper
+#                  surface together with the protein; dielectric e_in
+# implicit_charged dielectric box from the lipid extent + the lipid charges
+# implicit         dielectric box from the parameters below, no lipids
+mode           = ns
+lipid_file     = lipids.pqr  # ns, implicit_charged
+lipid_filetype = pqr         # pqr or pdb
+
+# implicit only: the box spans the cell in xy, centred on the protein
+# cell_length_x      = 80.0  # AA
+# cell_length_y      = 80.0  # AA
+# membrane_thickness = 30.0  # AA
+# membrane_center_z  = 0.0   # AA
+
+membrane_dielectric = 2.0    # implicit, implicit_charged; default = molecular_dielectric_constant
+applied_potential   = 0.0    # kT/e: z- = 0, z+ = applied_potential
+[../]
+
+[mesh]
+# Cubic box of the lipid patch side; protein box at maxlevel, membrane box
+# 2^(nlev_mem - 1) coarser, far solvent 2^nlev_sol coarser.
+scale_max = 0.5              # cells per AA on the protein (rounded up to a power of 2)
+nlev_mem  = 2
+nlev_sol  = 3
+[../]
+
+[model]
+molecular_dielectric_constant = 2
+solvent_dielectric_constant   = 80
+ionic_strength                = 0.145    # mol/L
+T                             = 298.15   # K
+calc_energy    = 2           # 0 = none, 1 = polarization, 2 = polarization + ionic (ns mode only, for now)
+calc_coulombic = 1           # 1 = also the Coulombic energy
+atoms_write    = 0           # 1 = potential at the atom centres
+map_type       = vtu         # vtu (ParaView) or oct (Octbin)
+potential_map  = 0
+eps_map        = 0
+[../]
+
+[surface]
+surface_type      = 0        # 0 = SES, 1 = skin
+surface_parameter = 1.4      # probe radius [AA]
+number_of_threads = 1
+[../]
+
+[algorithm]
+linear_solver  = mumps       # mumps or lis
+solver_options = -i cgs -p ssor -ssor_omega 0.51 -tol 1.0e-8 -maxiter 5000 -print 2 -conv_cond 2
+[../]
