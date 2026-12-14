@@ -77,9 +77,6 @@ struct pb_membrane : public poisson_boltzmann {
   double membrane_thickness = 0.0; ///< Dielectric slab thickness in z [AA]
   double membrane_center_z = 0.0;  ///< Dielectric slab centre in z [AA]
 
-  /// Membrane dielectric constant of the box modes; defaults to e_in.
-  double e_mem = 2.0;
-
   /// Transmembrane applied potential [kT/e]: z- grounded, z+ at this value.
   /// Zero means no applied potential.
   double applied_potential = 0.0;
@@ -206,8 +203,9 @@ struct pb_membrane : public poisson_boltzmann {
   void after_solve () override;
 
 private:
-  // Dimensionless e_mem, set by before_markers for mark_node.
-  double eps_mem_ = 0.0;
+  // Dimensionless e_in, set by before_markers for mark_node: the box is at
+  // the solute dielectric, like the lipids of ns mode.
+  double eps_box_ = 0.0;
 
   // g -> pbc_canonical[g]; handed to every bim3a operator of the assembly.
   ordering pbc_ord_ = [this] (p4est_gloidx_t g) -> size_t {

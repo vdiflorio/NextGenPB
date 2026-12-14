@@ -20,8 +20,8 @@ name_pqr    = output.pqr
 [membrane]
 # ns               lipids read from lipid_file and wrapped by the NanoShaper
 #                  surface together with the protein; dielectric e_in
-# implicit_charged dielectric box from the lipid extent + the lipid charges
-# implicit         dielectric box from the parameters below, no lipids
+# implicit_charged box at e_in from the lipid extent + the lipid charges
+# implicit         box at e_in from the parameters below, no lipids
 mode           = ns
 lipid_file     = lipids.pqr  # ns, implicit_charged
 lipid_filetype = pqr         # pqr or pdb
@@ -32,7 +32,6 @@ lipid_filetype = pqr         # pqr or pdb
 # membrane_thickness = 30.0  # AA
 # membrane_center_z  = 0.0   # AA
 
-membrane_dielectric = 2.0    # implicit, implicit_charged; default = molecular_dielectric_constant
 applied_potential   = 0.0    # kT/e: z- = 0, z+ = applied_potential
 [../]
 

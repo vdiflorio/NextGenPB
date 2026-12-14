@@ -230,13 +230,6 @@ pb_membrane::parse_membrane_options (int argc, char **argv)
     return 1;
   }
 
-  // In ns mode the lipids are part of the solute surface, so the membrane
-  // dielectric is e_in; membrane_dielectric is read for the box modes only.
-  e_mem = e_in;
-
-  if (membrane_is_box ())
-    e_mem = g2 ((mem_s + "membrane_dielectric").c_str (), e_in);
-
   // The energies of the box modes need the slab planes in the surface table,
   // which is not ported yet: until then they are not computed.
   if (membrane_is_box () && calc_energy != 0) {
@@ -309,7 +302,7 @@ pb_membrane::parse_membrane_options (int argc, char **argv)
     {"mesh/maxlevel", "the levels come from scale_max, nlev_mem and nlev_sol"},
     {"model/surf_write", "writing the surface potential is not ported to ngpb_membrane yet"},
     {"membrane/enabled", "ngpb_membrane always has a membrane"},
-    {"membrane/membrane_dielectric", "in ns mode the lipids are solute, at e_in"},
+    {"membrane/membrane_dielectric", "the membrane has the solute dielectric e_in in every mode"},
     {"membrane/stern_membrane", "no Stern layer with a membrane yet"},
     {"membrane/stern_membrane_d", "no Stern layer with a membrane yet"},
   };
@@ -685,7 +678,7 @@ pb_membrane::build_own_domain ()
 
     if (membrane_is_box ())
       std::cout << "  Dielectric slab   : z [" << z_mem_bot << ", " << z_mem_top
-                << "] AA, e_mem = " << e_mem << '\n';
+                << "] AA, epsilon = e_in = " << e_in << '\n';
 
     std::cout << "  Box side [AA]     : " << box_side << '\n';
     std::cout << "  Outer box [AA]    : x [" << ll[0] << ", " << rr[0]
@@ -770,17 +763,17 @@ pb_membrane::init_tmesh_mem_two_box ()
 void
 pb_membrane::before_markers ()
 {
-  eps_mem_ = 4.0 * pi * e_0 * e_mem * kb * T * Angs / (e * e);
+  eps_box_ = 4.0 * pi * e_0 * e_in * kb * T * Angs / (e * e);
 }
 
 void
 pb_membrane::mark_node (p4est_gloidx_t g, double, double, double z, bool in_mol)
 {
   // Box modes: a node outside the molecular surface but inside the slab takes
-  // the membrane dielectric and no ions (no ions in the hydrophobic core). The
+  // the solute dielectric and no ions (no ions in the hydrophobic core). The
   // slab spans the whole xy face, so only z filters.
   if (membrane_is_box () && ! in_mol && z >= z_mem_bot && z <= z_mem_top) {
-    (*epsilon_nodes)[g] = eps_mem_;
+    (*epsilon_nodes)[g] = eps_box_;
     (*reaction_nodes)[g] = 0.0;
   }
 }
