@@ -275,8 +275,11 @@ pb_membrane::parse_membrane_options (int argc, char **argv)
   // --------------------------------------------------------------------------
   const std::string alg_s = "algorithm/";
   linear_solver_name = g2 ((alg_s + "linear_solver").c_str (), "mumps");
+  // Same default as the classic parser. -tol_w 0 is required with
+  // -conv_cond 2: without it LIS stops after a few iterations on a
+  // badly scaled criterion and reports success.
   linear_solver_options = g2 ((alg_s + "solver_options").c_str (),
-                              "-i cgs -p ssor -ssor_omega 0.51 -tol 1.e-8 -maxiter 5000 -print 2 -conv_cond 2");
+                              "-p ssor -ssor_omega 0.51 -i cgs -tol 1.e-6 -print 2 -conv_cond 2 -tol_w 0");
 
   if (linear_solver_name != "mumps" && linear_solver_name != "lis") {
     if (rank == 0)

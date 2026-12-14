@@ -65,5 +65,7 @@ number_of_threads = 1
 
 [algorithm]
 linear_solver  = mumps       # mumps or lis
-solver_options = -i cgs -p ssor -ssor_omega 0.51 -tol 1.0e-8 -maxiter 5000 -print 2 -conv_cond 2
+# LIS options: GetPot stops a value at the first bare space, so every space
+# must be escaped (\ ), or LIS gets "-i" alone and runs with its defaults.
+solver_options = -p\ ssor\ -ssor_omega\ 0.51\ -i\ cgs\ -tol\ 1.e-6\ -print\ 2\ -conv_cond\ 2\ -tol_w\ 0
 [../]
