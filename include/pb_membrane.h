@@ -23,6 +23,7 @@
 #include "pb_class.h"
 
 #include <array>
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -80,6 +81,19 @@ struct pb_membrane : public poisson_boltzmann {
   /// Transmembrane applied potential [kT/e]: z- grounded, z+ at this value.
   /// Zero means no applied potential.
   double applied_potential = 0.0;
+
+  bool has_applied_potential () const
+  {
+    return std::fabs (applied_potential) > 1.e-12;
+  }
+
+  /// Bulk potential of the bath on the side of z: the ions are in equilibrium
+  /// with it, reaction term c (phi - phi_bar). The baths are split at the
+  /// membrane midplane; inside the membrane c = 0 and the value has no effect.
+  double phi_bar_at (double z) const
+  {
+    return z > 0.5 * (z_mem_bot + z_mem_top) ? applied_potential : 0.0;
+  }
 
   // Lipid atoms (separate PQR/PDB file)
   std::string lipid_file;
@@ -231,7 +245,11 @@ struct pb_membrane : public poisson_boltzmann {
                              std::array<std::array<double,3>,12> & normal,
                              unsigned & found, unsigned & analytic) override;
 
-  // PBC (pb_pbc.cpp)
+  // Applied potential: the source c phi_bar.
+  void add_rhs_sources (const fraction_fn & func_frac,
+                        const ordering & ord) override;
+
+  // PBC (pb_pbc.cpp); customize_bcs also sets the potential of z+.
   void before_assembly () override;
   const ordering & assembly_ordering () const override
   {

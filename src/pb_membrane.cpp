@@ -836,6 +836,48 @@ pb_membrane::adjust_fractions (tmesh_3d::quadrant_iterator &quadrant,
 }
 
 void
+pb_membrane::add_rhs_sources (const fraction_fn &func_frac, const ordering &ord)
+{
+  if (! has_applied_potential ())
+    return;
+
+  int size, rank;
+  MPI_Comm_size (mpicomm, &size);
+  MPI_Comm_rank (mpicomm, &rank);
+
+  if (rank == 0)
+    std::cout << "  Applied potential [kT/e]: 0 below z = " << 0.5 * (z_mem_bot + z_mem_top)
+              << " AA, " << applied_potential << " above; z- = 0, z+ = "
+              << applied_potential << '\n';
+
+  // The parents of a hanging node may be ghosts: fill the owned nodes, then
+  // let the exchange bring the others.
+  std::unique_ptr<distributed_vector> phi_bar = new_node_vector ();
+  auto &data = phi_bar->get_owned_data ();
+  const p4est_gloidx_t is = phi_bar->get_range_start ();
+  const p4est_gloidx_t ie = phi_bar->get_range_end ();
+
+  for (auto q = tmsh.begin_quadrant_sweep (); q != tmsh.end_quadrant_sweep (); ++q)
+    for (int ii = 0; ii < 8; ++ii) {
+      if (q->is_hanging (ii))
+        continue;
+
+      const p4est_gloidx_t g = q->gt (ii);
+
+      if (g >= is && g < ie)
+        data[static_cast<size_t> (g - is)] = phi_bar_at (q->p (2, ii));
+    }
+
+  if (size > 1)
+    phi_bar->assemble (replace_op);
+
+  // c phi is in the matrix; c phi_bar is known and goes to the right-hand
+  // side, with the same fractions and the same ordering. Straight into *rhs:
+  // the entries of nodes owned by other ranks reach them with its assemble ().
+  bim3a_rhs_frac (tmsh, *reaction_nodes, *phi_bar, *rhs, func_frac, ord);
+}
+
+void
 pb_membrane::extra_surface_cells (std::vector<int> &cells)
 {
   // Box modes: every cell off the molecular surface whose corners carry an

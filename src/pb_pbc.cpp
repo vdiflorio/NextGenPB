@@ -707,6 +707,15 @@ pb_membrane::customize_bcs (dirichlet_bcs3 &bcs)
   bcs.erase (std::remove_if (bcs.begin (), bcs.end (),
                              [] (const auto &b) { return std::get<1> (b) < 4; }),
              bcs.end ());
+
+  // Applied potential: z- stays grounded, z+ takes it.
+  if (has_applied_potential ()) {
+    const double v = applied_potential;
+
+    for (auto &b : bcs)
+      if (std::get<1> (b) == 5)
+        std::get<2> (b) = [v] (double, double, double) { return v; };
+  }
 }
 
 void
