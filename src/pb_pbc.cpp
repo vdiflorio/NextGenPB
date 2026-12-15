@@ -18,20 +18,29 @@
  */
 
 // Periodic boundary conditions on the lateral faces x+- and y+- of the
-// membrane slab mesh, strong enforcement.
+// membrane slab mesh: strong enforcement (default) or mortar.
 //
-// The identification happens during assembly: pbc_canonical is handed to the
+// Strong. The identification happens during assembly: pbc_canonical is handed to the
 // bimpp operators as the row and column ordering, so a right-face node's
 // contributions land directly on its left partner, and the ones aimed at rows
 // owned by another rank are shipped by A->assemble() like any other shared
 // node. The rows left empty by the fold are closed with an identity and their
 // value is restored after the solve by pbc_apply_periodic_copy.
 //
+// Mortar. The assembly is the one of the free lateral faces; the solve adds
+// Lagrange multipliers F that make the jump across each pair orthogonal to the
+// bilinear hats psi of a uniform grid on the face:
+//   [ A    C ] [phi]   [b]      C_ij = + int_left phi_i psi_j
+//   [ C^T  0 ] [ F ] = [0]             - int_right phi_i psi_j
+// Each face is integrated on its own quadrants, so the two faces of a pair
+// need not match.
+//
 // Face numbering (bimpp): 0 x-, 1 x+, 2 y-, 3 y+, 4 z-, 5 z+.
 
 #include "pb_membrane.h"
 
 #include <mpi.h>
+#include <mumps_class.h>
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +76,12 @@ pb_membrane::ensure_pbc_face_conformity ()
   int size, rank;
   MPI_Comm_size (mpicomm, &size);
   MPI_Comm_rank (mpicomm, &rank);
+
+  if (pbc_mode == PBC_MORTAR) {
+    if (rank == 0)
+      std::cout << "  [PBC mortar] matching faces not needed, mesh unchanged\n";
+    return;
+  }
 
   // face -> tangential directions, for the refinement marker
   std::map<int, std::pair<int,int>> face_dirs;
@@ -451,7 +466,7 @@ pb_membrane::pbc_report_face_phi ()
   const p4est_gloidx_t phi_ie = phi_is + static_cast<p4est_gloidx_t> (od.size ());
 
   if (rank == 0)
-    std::cout << "  [PBC strong] face phi ranges:\n";
+    std::cout << "  [PBC] face phi ranges:\n";
 
   for (int face = 0; face < 4; ++face) {
     double lmin =  std::numeric_limits<double>::max ();
@@ -474,12 +489,212 @@ pb_membrane::pbc_report_face_phi ()
 }
 
 // ----------------------------------------------------------------------------
+//  Mortar
+// ----------------------------------------------------------------------------
+
+void
+pb_membrane::append_mortar_coo (std::vector<double> & vals, std::vector<int> & irow,
+                                std::vector<int> & jcol, int base)
+{
+  int rank;
+  MPI_Comm_rank (mpicomm, &rank);
+
+  // The grid is the one of the coarsest cells on the mesh box (ll, rr), so
+  // every face quadrant lies in one mortar cell. Not l_cr/r_cr: in z those
+  // are the NanoShaper sub-box, off the mesh planes and short of z+-.
+  const int nm = 1 << outlevel;
+  const int nd = (nm + 1) * (nm + 1);
+  const int n_phys = static_cast<int> (tmsh.num_global_nodes ());
+
+  const auto cell_of = [&] (double a, double b, int d) {
+    return static_cast<int> ((0.5 * (a + b) - ll[d]) / (rr[d] - ll[d]) * nm);
+  };
+
+  // Face quadrants in each z row of mortar cells, per face: nm of them means
+  // that the row has no cell finer than the mortar.
+  std::vector<int> n_quads (4 * nm, 0);
+  for (auto q = tmsh.begin_quadrant_sweep (); q != tmsh.end_quadrant_sweep (); ++q)
+    for (int face = 0; face < 4; ++face) {
+      const auto &fn = q->ef (face);
+      if (! fn.empty ())
+        ++n_quads[face * nm + cell_of (q->p (2, fn[0]), q->p (2, fn[2]), 2)];
+    }
+  MPI_Allreduce (MPI_IN_PLACE, n_quads.data (), 4 * nm, MPI_INT, MPI_SUM, mpicomm);
+
+  const auto row_is_coarse = [&] (int j) {
+    for (int face = 0; face < 4; ++face)
+      if (n_quads[face * nm + j] != nm)
+        return false;
+    return true;
+  };
+
+  // Multipliers pinned to zero:
+  // - on the z+- edges of the grid, where phi is given;
+  // - one per redundant row. Where the four faces are as coarse as the mortar
+  //   the constraints are nodal, and along the four vertical edges the x and y
+  //   ones close a loop: one of them follows from the others. Left in, it
+  //   makes the augmented matrix singular; dropping it changes no constraint.
+  std::vector<bool> pinned (2 * nd, false);
+  int n_redundant = 0;
+  for (int j1 = 0; j1 <= nm; ++j1) {
+    if (j1 == 0 || j1 == nm) {
+      for (int j0 = 0; j0 <= nm; ++j0)
+        pinned[j1 * (nm + 1) + j0] = pinned[nd + j1 * (nm + 1) + j0] = true;
+    } else if (row_is_coarse (j1 - 1) && row_is_coarse (j1)) {
+      pinned[nd + j1 * (nm + 1)] = true;
+      ++n_redundant;
+    }
+  }
+
+  // int phi_i psi_j over [a, b] for the two FEM and the two mortar hats, both
+  // linear there; s is the position in the mortar cell, in [0, 1].
+  const auto mixed_mass = [&] (double a, double b, int d, int j, double m[2][2]) {
+    const double hm = (rr[d] - ll[d]) / nm;
+    const double sa = (a - ll[d]) / hm - j, sb = (b - ll[d]) / hm - j;
+    const double psi[2][2] = {{1.0 - sa, 1.0 - sb}, {sa, sb}};
+    for (int k = 0; k < 2; ++k) {
+      m[0][k] = (b - a) / 6.0 * (2.0 * psi[k][0] + psi[k][1]);
+      m[1][k] = (b - a) / 6.0 * (psi[k][0] + 2.0 * psi[k][1]);
+    }
+  };
+
+  for (auto q = tmsh.begin_quadrant_sweep (); q != tmsh.end_quadrant_sweep (); ++q)
+    for (int k = 0; k < 2; ++k) {
+      auto const &p = pbc_pairs[k];
+      for (int face : {p.face_left, p.face_right}) {
+        // Face nodes: 0 (min,min), 1 (max,min), 2 (min,max), 3 (max,max).
+        const auto &fn = q->ef (face);
+        if (fn.empty ()) continue;
+
+        const double a0 = q->p (p.d0, fn[0]), b0 = q->p (p.d0, fn[1]);
+        const double a1 = q->p (p.d1, fn[0]), b1 = q->p (p.d1, fn[2]);
+        const int j0 = cell_of (a0, b0, p.d0), j1 = cell_of (a1, b1, p.d1);
+        double m0[2][2], m1[2][2];
+        mixed_mass (a0, b0, p.d0, j0, m0);
+        mixed_mass (a1, b1, p.d1, j1, m1);
+
+        const double sign = (face == p.face_left) ? 1.0 : -1.0;
+
+        for (int i = 0; i < 4; ++i) {
+          // A hanging node is the average of its parents, as in the operators
+          // of bimpp. The z+- nodes stay in: their rows are dominated by the
+          // Dirichlet penalty, and C^T must see the whole trace of phi.
+          const bool hanging = q->is_hanging (fn[i]);
+          const int n_par = hanging ? q->num_parents (fn[i]) : 1;
+
+          for (int e1 = 0; e1 < 2; ++e1)
+            for (int e0 = 0; e0 < 2; ++e0) {
+              const int dof = k * nd + (j1 + e1) * (nm + 1) + j0 + e0;
+              if (pinned[dof]) continue;
+
+              const double v = sign * m0[i % 2][e0] * m1[i / 2][e1] / n_par;
+              for (int pp = 0; pp < n_par; ++pp) {
+                const int g = static_cast<int> (hanging ? q->gparent (pp, fn[i])
+                                                        : q->gt (fn[i]));
+                irow.push_back (g + base);
+                jcol.push_back (n_phys + dof + base);
+                vals.push_back (v);
+                irow.push_back (n_phys + dof + base);
+                jcol.push_back (g + base);
+                vals.push_back (v);
+              }
+            }
+        }
+      }
+    }
+
+  if (rank == 0) {
+    for (int dof = 0; dof < 2 * nd; ++dof)
+      if (pinned[dof]) {
+        irow.push_back (n_phys + dof + base);
+        jcol.push_back (n_phys + dof + base);
+        vals.push_back (1.0);
+      }
+
+    std::cout << "  [PBC mortar] " << nm << "x" << nm << " cells per face, "
+              << 2 * nd << " multipliers, pinned: " << 4 * (nm + 1)
+              << " on z+-, " << n_redundant << " redundant\n"
+              << "  [PBC mortar] augmented system: " << n_phys + 2 * nd << " unknowns\n";
+  }
+}
+
+void
+pb_membrane::mumps_compute_electric_potential (ray_cache_t & ray_cache)
+{
+  if (pbc_mode == PBC_STRONG) {
+    poisson_boltzmann::mumps_compute_electric_potential (ray_cache);
+    return;
+  }
+
+  // The classic solve with the multipliers appended after the last node: they
+  // are owned by the last rank, so every node keeps its global index.
+  int rank, size;
+  MPI_Comm_size (mpicomm, &size);
+  MPI_Comm_rank (mpicomm, &rank);
+
+  mumps mumps_solver;
+  const int base = mumps_solver.get_index_base ();
+  const int n_mortar = mortar_num_dofs ();
+
+  std::vector<double> vals;
+  std::vector<int> irow, jcol;
+  for (int ii = A->range_start (); ii < A->range_end (); ++ii) {
+    for (const auto & [col, val] : (*A)[ii]) {
+      irow.push_back (ii + base);
+      jcol.push_back (col + base);
+      vals.push_back (val);
+    }
+    (*A)[ii].clear ();
+  }
+  A.reset ();
+
+  // MUMPS sums repeated entries, within a rank and across ranks.
+  append_mortar_coo (vals, irow, jcol, base);
+
+  const auto & b = rhs->get_owned_data ();
+  distributed_vector rhs_aug (static_cast<int> (b.size ())
+                              + (rank == size - 1 ? n_mortar : 0), mpicomm);
+  std::copy (b.begin (), b.end (), rhs_aug.get_owned_data ().begin ());
+  rhs.reset ();
+
+  mumps_solver.set_lhs_distributed ();
+  mumps_solver.set_distributed_lhs_structure (tmsh.num_global_nodes () + n_mortar,
+                                              irow, jcol);
+  mumps_solver.set_distributed_lhs_data (vals);
+  mumps_solver.set_rhs_distributed (rhs_aug);
+
+  std::cout << "mumps_solver.analyze () = " << mumps_solver.analyze () << std::endl;
+  std::cout << "mumps_solver.factorize () = " << mumps_solver.factorize () << std::endl;
+  std::cout << "mumps_solver.solve () = " << mumps_solver.solve () << std::endl;
+
+  {
+    const distributed_vector sol = mumps_solver.get_distributed_solution ();
+    phi = new_node_vector ();
+    auto & od = phi->get_owned_data ();
+    const int is = phi->get_range_start ();
+
+    for (std::size_t i = 0; i < od.size (); ++i)
+      od[i] = sol[is + i];
+  }
+
+  after_solve ();
+
+  if (size > 1)
+    phi->assemble (replace_op);
+
+  mumps_solver.cleanup ();
+}
+
+// ----------------------------------------------------------------------------
 //  Extension points of poisson_boltzmann
 // ----------------------------------------------------------------------------
 
 void
 pb_membrane::before_assembly ()
 {
+  if (pbc_mode == PBC_MORTAR)
+    return;
+
   check_pbc_face_conformity ();
   build_pbc_node_map ();
   pbc_build_canonical ();
@@ -497,6 +712,9 @@ pb_membrane::customize_bcs (dirichlet_bcs3 &bcs)
 void
 pb_membrane::after_dirichlet ()
 {
+  if (pbc_mode == PBC_MORTAR)
+    return;
+
   // The ordering folded every right-face node r onto canonical[r] on rows and
   // columns alike, so row r and column r are both empty and A is singular.
   // Close the row with an identity, phi_r = 0, and restore the real value with
@@ -520,6 +738,8 @@ pb_membrane::after_solve ()
 {
   // The folded rows were solved as phi_r = 0; fill in their real value before
   // the ghost exchange that follows this hook.
-  pbc_apply_periodic_copy ();
+  if (pbc_mode == PBC_STRONG)
+    pbc_apply_periodic_copy ();
+
   pbc_report_face_phi ();
 }

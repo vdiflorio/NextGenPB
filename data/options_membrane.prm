@@ -64,6 +64,10 @@ number_of_threads = 1
 
 [algorithm]
 linear_solver  = mumps       # mumps or lis
+# Periodicity in x and y. strong: opposite nodes are the same unknown; the mesh
+# is refined until opposite faces match. mortar: Lagrange multipliers on the
+# coarsest cells, opposite faces may differ; always solved with MUMPS.
+pbc_mode       = strong      # strong or mortar
 # LIS options: GetPot stops a value at the first bare space, so every space
 # must be escaped (\ ), or LIS gets "-i" alone and runs with its defaults.
 solver_options = -p\ ssor\ -ssor_omega\ 0.51\ -i\ cgs\ -tol\ 1.e-6\ -print\ 2\ -conv_cond\ 2\ -tol_w\ 0

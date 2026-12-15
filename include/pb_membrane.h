@@ -146,11 +146,22 @@ struct pb_membrane : public poisson_boltzmann {
   //  Periodic lateral faces (pb_pbc.cpp)
   // --------------------------------------------------------------------------
   //  The membrane is an infinite sheet, so x+- and y+- are always periodic;
-  //  only z+- are Dirichlet. Strong enforcement: every right-face node is
-  //  folded onto its left partner through the assembly ordering.
+  //  only z+- are Dirichlet. Two independent discretizations:
+  //   strong  every right-face node is folded onto its left partner through
+  //           the assembly ordering; needs the same quadrants on both faces
+  //   mortar  the jump across each pair is orthogonal to a coarse grid of
+  //           Lagrange multipliers; the faces may differ. The augmented system
+  //           is an indefinite saddle point: MUMPS only.
 
-  /// Refines the face quadrants until the two faces of each periodic pair
-  /// have the same quadrants. Collective; called by the driver after the mesh.
+  enum pbc_mode_t {
+    PBC_STRONG = 0,
+    PBC_MORTAR
+  };
+  pbc_mode_t pbc_mode = PBC_STRONG;
+
+  /// Strong only: refines the face quadrants until the two faces of each
+  /// periodic pair have the same quadrants. Collective; called by the driver
+  /// after the mesh. The mortar leaves the mesh as it is.
   void
   ensure_pbc_face_conformity ();
 
@@ -180,6 +191,25 @@ struct pb_membrane : public poisson_boltzmann {
   std::map<size_t, size_t> pbc_y_right_to_left; ///< face 3 -> face 2
   std::vector<p4est_gloidx_t> pbc_canonical;
 
+  /// Multipliers of the two pairs, on the uniform grid of the coarsest cells.
+  int
+  mortar_num_dofs () const
+  {
+    const int nm = 1 << outlevel;
+    return 2 * (nm + 1) * (nm + 1);
+  }
+
+  /// Appends this rank's share of C, C^T and of the identity on the pinned
+  /// multipliers to the COO arrays of the augmented system. Multiplier k is
+  /// row and column num_global_nodes + k; repeated entries are to be summed.
+  void
+  append_mortar_coo (std::vector<double> & vals, std::vector<int> & irow,
+                     std::vector<int> & jcol, int base);
+
+  /// The classic MUMPS solve with strong PBC, the augmented one with mortar.
+  void
+  mumps_compute_electric_potential (ray_cache_t & ray_cache) override;
+
   // --------------------------------------------------------------------------
   //  Extension points of poisson_boltzmann
   // --------------------------------------------------------------------------
@@ -203,7 +233,10 @@ struct pb_membrane : public poisson_boltzmann {
 
   // PBC (pb_pbc.cpp)
   void before_assembly () override;
-  const ordering & assembly_ordering () const override { return pbc_ord_; }
+  const ordering & assembly_ordering () const override
+  {
+    return pbc_mode == PBC_STRONG ? pbc_ord_ : default_ord;
+  }
   void customize_bcs (dirichlet_bcs3 & bcs) override;
   void after_dirichlet () override;
   void after_solve () override;

@@ -273,6 +273,28 @@ pb_membrane::parse_membrane_options (int argc, char **argv)
     return 1;
   }
 
+  const std::string pbc_mode_name = g2 ((alg_s + "pbc_mode").c_str (), "strong");
+
+  if (pbc_mode_name == "strong")
+    pbc_mode = PBC_STRONG;
+  else if (pbc_mode_name == "mortar")
+    pbc_mode = PBC_MORTAR;
+  else {
+    if (rank == 0)
+      std::cerr << "ERROR: [algorithm] pbc_mode = " << pbc_mode_name
+                << ": use strong or mortar.\n";
+    return 1;
+  }
+
+  // The mortar system is indefinite: the iterative methods of LIS used here
+  // are not meant for it.
+  if (pbc_mode == PBC_MORTAR && linear_solver_name != "mumps") {
+    if (rank == 0)
+      std::cout << "NOTE: algorithm/linear_solver = " << linear_solver_name
+                << " is ignored: pbc_mode = mortar is solved with MUMPS.\n";
+    linear_solver_name = "mumps";
+  }
+
   // --------------------------------------------------------------------------
   // Keys the file has and this parser did not read: either options of the
   // classic ngpb that do not apply here, or misspellings. Neither stops the
